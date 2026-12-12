@@ -1,28 +1,11 @@
 // deno-lint-ignore-file no-explicit-any
 // Claude Code transcripts: <config>/projects/<cwd-slug>/<session>.jsonl and <session>/subagents/agent-<id>.jsonl.
+import type { RawSession } from "../application/history.ts"
 import path from "node:path"
-import type { ContextPart, PartKind } from "./contract.ts"
-import {
-  BlobStore,
-  cut,
-  entries,
-  item,
-  LIMITS,
-  listingItems,
-  part,
-  sectionItems,
-  splitPart,
-  toolResultPart,
-} from "./parts.ts"
-import {
-  parseFromHeader,
-  promptPart,
-  promptPreview,
-  type RawSession,
-  type Return,
-  type Spawn,
-  TurnBuilder,
-} from "./raw.ts"
+import type { ContextPart, PartKind } from "../lib/contract.ts"
+import { BlobStore, entries, item, listingItems, part, sectionItems, splitPart, toolResultPart } from "../lib/parts.ts"
+import { cut, LIMITS } from "../lib/text.ts"
+import { blockText, parseFromHeader, promptPart, promptPreview, summarizeInput, TurnBuilder } from "./transcript.ts"
 
 type Entry = Record<string, any>
 type Block = {
@@ -48,27 +31,6 @@ const BASE_KINDS = new Set<PartKind>([
 ])
 
 const REMINDER = /<system-reminder>([\s\S]*?)<\/system-reminder>/g
-
-export function summarizeInput(name: string, input: any): string {
-  if (!input || typeof input !== "object") return name
-  const pick = input.command ??
-    input.cmd ??
-    input.file_path ??
-    input.path ??
-    input.pattern ??
-    input.skill ??
-    input.description ??
-    input.url ??
-    input.query
-  const detail = typeof pick === "string" ? pick : Object.values(input).find((v) => typeof v === "string")
-  return detail ? `${name} · ${cut(String(detail), 80)}` : name
-}
-
-export function blockText(content: unknown): string {
-  if (typeof content === "string") return content
-  if (Array.isArray(content)) return content.map((b) => (typeof b === "string" ? b : (b?.text ?? ""))).join("\n")
-  return ""
-}
 
 /** Split CLAUDE.md-style reminders into parts by what they carry. */
 function reminderParts(store: BlobStore, text: string): ContextPart[] {
@@ -201,8 +163,8 @@ export function parseClaude(file: string, text: string, store: BlobStore): RawSe
   let replied = false
   const have = { system: false, tools: false }
   const toolUses = new Map<string, { name: string; label: string; skill: string | null }>()
-  const spawns: Spawn[] = []
-  const returns: Return[] = []
+  const spawns: RawSession["spawns"] = []
+  const returns: RawSession["returns"] = []
   const finish = () => {
     if (turn) done.push(turn.build(toolResultPart))
     turn = null

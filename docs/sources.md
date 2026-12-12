@@ -6,15 +6,23 @@
 
 | Source                                                               | Read by         | Gives                                                                                                |
 | -------------------------------------------------------------------- | --------------- | ---------------------------------------------------------------------------------------------------- |
-| `~/Library/Application Support/orca/agent-session-domain.db`         | `lib/orca.ts`   | Orca sessions (`agent_session_records`): provider, native id, title, launch folder, model            |
-| same DB, `journal_items`                                             | `lib/orca.ts`   | Turns for providers without a readable transcript (Antigravity, OpenCode, Cursor, Copilot)           |
-| `~/.claude/projects/<cwd-slug>/<session>.jsonl`                      | `lib/claude.ts` | Claude Code turns, usage per API call, and the context attachments                                   |
-| `~/.claude/projects/<cwd-slug>/<session>/subagents/agent-<id>.jsonl` | `lib/claude.ts` | Claude subagents; `agent-<id>.meta.json` names the parent's `toolUseId` and the agent type           |
-| `~/.codex/sessions/YYYY/MM/DD/rollout-<local time>-<thread>.jsonl`   | `lib/codex.ts`  | Codex turns, `token_usage_record` per response, developer and context messages                       |
-| `~/.orca/bots/<slug>/bot.json`                                       | `lib/graph.ts`  | Bot names; a session launched in a bot folder is a bot chat                                          |
-| `/Applications/Orca.app/…/renderer/assets/<mascot>-<hash>.svg`       | `lib/graph.ts`  | The bot picture: `bot.json` `avatar: "mascot:D1"` → `D1-<hash>.svg`, embedded once in `Graph.images` |
+| `~/Library/Application Support/orca/agent-session-domain.db`         | `adapters/orca.ts`   | Orca sessions (`agent_session_records`): provider, native id, title, launch folder, model            |
+| same DB, `journal_items`                                             | `adapters/orca.ts`   | Turns for providers without a readable transcript (Antigravity, OpenCode, Cursor, Copilot)           |
+| `~/.claude/projects/<cwd-slug>/<session>.jsonl`                      | `adapters/claude.ts` | Claude Code turns, usage per API call, and the context attachments                                   |
+| `~/.claude/projects/<cwd-slug>/<session>/subagents/agent-<id>.jsonl` | `adapters/claude.ts` | Claude subagents; `agent-<id>.meta.json` names the parent's `toolUseId` and the agent type           |
+| `~/.codex/sessions/YYYY/MM/DD/rollout-<local time>-<thread>.jsonl`   | `adapters/codex.ts`  | Codex turns, `token_usage_record` per response, developer and context messages                       |
+| `~/.orca/bots/<slug>/bot.json`                                       | `adapters/bots.ts`  | Bot names; a session launched in a bot folder is a bot chat                                          |
+| `/Applications/Orca.app/…/renderer/assets/<mascot>-<hash>.svg`       | `adapters/bots.ts`  | The bot picture: `bot.json` `avatar: "mascot:D1"` → `D1-<hash>.svg`, embedded once in `Graph.images` |
 
 Default transcript roots: `$CLAUDE_CONFIG_DIR/projects` (when set), `~/.claude/projects` and each Orca `claude-profiles/*/home/projects` for Claude; `$CODEX_HOME/sessions` (when set), `~/.codex/sessions`, `~/.codex/archived_sessions` and each Orca `codex-accounts/*/home/sessions` for Codex. Most profile homes link back to `~/.claude` and `~/.codex`; the collector dedupes by real path. `--claude-dir` or `--codex-dir` replaces that provider's whole default list. Transcripts written in the range that Orca does not track show as `external`.
+
+## From history to the board
+
+The CLI wires local sources in `src/adapters/local-history.ts`. Claude Code and Codex implement `NativeHistory` for transcript discovery and lazy reads. The Orca adapter reads SQLite session records, journal turns and orchestration mail. Together they supply the `SessionHistory` interface in `src/application/history.ts`. Another history source can supply the same interface to `assembleGraph` without opening a local store.
+
+`assembleGraph` clips sessions to the requested period, carries earlier context into the first visible turn, resolves resumed session IDs and connects turn endpoints. Graph version 1 stores the agent's provider, account, role and model directly on the session node.
+
+The static export embeds all referenced text. In live mode, `src/board/data.ts` fetches a fresh graph for each period and requests text by content hash. Its `maxBlobs` option bounds the browser's retained bodies (default 128). Its `prefetchConcurrency` option controls how many requests can be active before speculative reads wait (default 4). The HTTP handler in `src/server/handler.ts` accepts a graph loader and its own `blobCapacity` in characters (default 400 million). The server retains the latest graph's bodies even when they exceed that budget. Concurrent misses for one period share a refill.
 
 ## Context decomposition
 

@@ -1,40 +1,31 @@
-// What each source parser returns before graph.ts filters by range and resolves ids.
-import type { ContextPart, PartItem, Provider, Usage } from "./contract.ts"
-import { BlobStore, cut, item, LIMITS, part } from "./parts.ts"
+import type { ContextPart, PartItem } from "../lib/contract.ts"
+import type { RawTurn } from "../application/history.ts"
+import { BlobStore, item, part } from "../lib/parts.ts"
+import { cut, LIMITS } from "../lib/text.ts"
 
-export type RawTurn = {
-  startedAt: string
-  endedAt: string
-  prompt: string
-  /** Orca mail address of the sender ("orca_session_id:…", "structworker_…"), resolved by graph.ts. */
-  fromHandle: string | null
-  reply: string
-  tools: { name: string; count: number }[]
-  usage: Usage | null
-  added: ContextPart[]
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object"
 }
 
-/** A child run the transcript started: a Claude Agent tool call. */
-export type Spawn = { toolUseId: string; turn: number; at: string }
-/** Where a child's result came back: the turn that received the tool result or task notification. */
-export type Return = { toolUseId: string; turn: number; at: string }
+export function summarizeInput(name: string, input: unknown): string {
+  if (!isRecord(input)) return name
+  const pick = input.command ??
+    input.cmd ??
+    input.file_path ??
+    input.path ??
+    input.pattern ??
+    input.skill ??
+    input.description ??
+    input.url ??
+    input.query
+  const detail = typeof pick === "string" ? pick : Object.values(input).find((v) => typeof v === "string")
+  return detail ? `${name} · ${cut(String(detail), 80)}` : name
+}
 
-export type RawSession = {
-  provider: Provider
-  nativeId: string
-  source: string
-  cwd: string | null
-  model: string | null
-  title: string | null
-  base: ContextPart[]
-  turns: RawTurn[]
-  spawns: Spawn[]
-  returns: Return[]
-  /** Codex child threads name their parent thread; Claude subagents use meta.json instead. */
-  parentNativeId: string | null
-  /** When the transcript records that its task finished (Codex task_complete); null while it may still run. */
-  finishedAt?: string | null
-  subtitle: string | null
+export function blockText(content: unknown): string {
+  if (typeof content === "string") return content
+  if (Array.isArray(content)) return content.map((b) => (typeof b === "string" ? b : (b?.text ?? ""))).join("\n")
+  return ""
 }
 
 /** Accumulates one turn while a parser walks a transcript. */

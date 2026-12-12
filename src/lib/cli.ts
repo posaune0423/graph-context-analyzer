@@ -1,12 +1,11 @@
-// Options collect.ts and serve.ts share: where the sources live and how a time range is read.
+// CLI options and source discovery shared by build and serve.
 import { spawn } from "node:child_process"
 import { readdirSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import process from "node:process"
-import { isAccountId } from "./account-filter.ts"
 import { homePath, readAccountLabels } from "./accounts.ts"
-import type { CollectOptions } from "./graph.ts"
+import type { LocalSources } from "../adapters/local-history.ts"
 
 const HOME = os.homedir()
 
@@ -63,13 +62,7 @@ function profileHomes(orcaDir: string, kind: "claude-profiles" | "codex-accounts
   }
 }
 
-export function accountSelection(values: string[]) {
-  const ids = values.filter(isAccountId)
-  if (ids.length !== values.length) throw new Error("--account requires an account ID from the board")
-  return new Set(ids)
-}
-
-export function sources(args: SourceArgs): Omit<CollectOptions, "from" | "to"> {
+export function sources(args: SourceArgs): LocalSources {
   const env = process.env
   const orcaDir = args["orca-dir"] ?? SOURCE_OPTIONS["orca-dir"].default
   const orcaApp = args["orca-app"] ?? SOURCE_OPTIONS["orca-app"].default
@@ -98,42 +91,6 @@ export function sources(args: SourceArgs): Omit<CollectOptions, "from" | "to"> {
     botsDir: args["bots-dir"] ?? SOURCE_OPTIONS["bots-dir"].default,
     orcaAssets: path.join(orcaApp, "Contents", "Resources", "app.asar.unpacked", "out", "renderer", "assets"),
   }
-}
-
-/** Local date or datetime; a bare date as an end bound means the end of that day. */
-export function parseTime(value: string, end: boolean): Date {
-  const day = /^(\d{4})-(\d\d)-(\d\d)$/.exec(value)
-  if (day) {
-    const [y, m, d] = [Number(day[1]), Number(day[2]) - 1, Number(day[3])]
-    // Local calendar arithmetic, so a daylight-saving day still ends at its own 23:59:59.999.
-    const date = end ? new Date(y, m, d, 23, 59, 59, 999) : new Date(y, m, d)
-    if (date.getFullYear() !== y || date.getMonth() !== m || date.getDate() !== d) {
-      throw new Error(`No such date: ${value}`)
-    }
-    return date
-  }
-  const d = new Date(/^\d{4}-\d\d-\d\d \d/.test(value) ? value.replace(" ", "T") : value)
-  if (Number.isNaN(d.getTime())) throw new Error(`Cannot read time: ${value}`)
-  return d
-}
-
-/** The range the flags ask for; the last 24 hours when none is given. Throws on a bad or empty range. */
-export function range(args: { from?: string | null; to?: string | null; last?: string | null }): {
-  from: Date
-  to: Date
-} {
-  const to = args.to ? parseTime(args.to, true) : new Date()
-  let from: Date
-  if (args.last) {
-    const m = /^(\d+(?:\.\d+)?)([mhd])$/.exec(args.last)
-    if (!m) throw new Error(`--last takes a number and m, h or d: ${args.last}`)
-    from = new Date(to.getTime() - Number(m[1]) * { m: 60_000, h: 3_600_000, d: 86_400_000 }[m[2] as "m" | "h" | "d"])
-  } else {
-    from = args.from ? parseTime(args.from, false) : new Date(to.getTime() - 86_400_000)
-  }
-  if (Number.isNaN(from.getTime())) throw new Error(`--last reaches before any representable time: ${args.last}`)
-  if (from >= to) throw new Error("--from must be before --to")
-  return { from, to }
 }
 
 export function openBrowser(target: string): void {
