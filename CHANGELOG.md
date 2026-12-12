@@ -1,5 +1,49 @@
 # Changelog
 
+## v0.2.0
+
+### Build
+
+- Enforce strict repository checks
+
+### Documentation
+
+- Organize gta docs for the first release
+- Add a guide for coding agents
+- Use the pstack-orca pull request template
+- Lead with a runnable npx quick start
+
+### Features
+
+- スマホのピンチズームと2本指移動に対応
+- スマホでカードを折りたたみ詳細を下部に表示
+- フィルターと凡例を開閉可能にする
+
+### Fixes
+
+- Report required checks for changelog pull requests
+- 全体表示とフォーカスにヘッダーの実寸を反映
+- 全体表示の更新後もピンチ倍率を維持
+- スマホでカードを画面幅に収めてもターン本文を表示
+- Preserve unknown Orca provider names
+- Distinguish release coverage artifacts
+- Write the coverage summary without ANSI escapes
+
+### Other changes
+
+- Verify benchmark counts against the selected fixture
+- Report and enforce line coverage
+- Prepare v0.2.0 with searchable package metadata
+
+### Performance
+
+- Index parent edges and benchmark large graphs
+- Reuse the overview raster while panning
+
+### Refactoring
+
+- Separate history adapters, graph assembly and board data
+
 ## v0.1.0
 
 ### Build
