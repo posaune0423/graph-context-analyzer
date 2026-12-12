@@ -156,6 +156,28 @@ body.panel-open #hud {
   font: inherit;
   cursor: pointer;
 }
+#hud-controls:not([hidden]) {
+  display: contents;
+}
+#hud-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 5px;
+  margin: -3px -5px;
+  border-radius: 4px;
+}
+#hud-toggle[aria-expanded="true"] .caret {
+  transform: rotate(180deg);
+}
+#hud-toggle:hover {
+  background: var(--hover);
+}
+@media (pointer: coarse) {
+  #hud-toggle {
+    min-height: 44px;
+  }
+}
 #hud .period {
   display: inline-flex;
   align-items: center;

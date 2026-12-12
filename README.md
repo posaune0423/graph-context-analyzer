@@ -120,6 +120,7 @@ To view local Claude Code or Codex sessions on your phone, run `gta build --last
 computer and transfer the file to your phone. Open it in a browser that runs JavaScript. Pinch to zoom around your
 fingers or slide two fingers together to pan, even over a card. On narrow screens, each card shows the first five
 turns. Expand the last row to see the rest, or tap a turn to read its context below the graph.
+Tap **Graph context** to show or hide the filters and legend. They start collapsed on narrow screens.
 
 Drag the background to pan and scroll or pinch to zoom. Press `F` to fit the board. Select a card, turn, or edge to
 inspect it and press `Esc` to close the panel.

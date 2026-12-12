@@ -71,12 +71,22 @@ let world: World
 const compactLayout = matchMedia("(max-width: 600px)")
 const hudElement = byId("hud")
 const hudBottom = () => hudElement.getBoundingClientRect().bottom
-const hud = createHud(hudElement, byId("cal"), byId("account-menu"), {
+const hudControls = byId("hud-controls")
+const hudToggle = byId<HTMLButtonElement>("hud-toggle")
+const hud = createHud(hudControls, byId("cal"), byId("account-menu"), {
   pickDays,
   toggleProvider,
   toggleAccount,
   resetAccounts,
 })
+
+function setHudOpen(open: boolean) {
+  if (!open) hud.closeOverlay(false)
+  hudControls.hidden = !open
+  hudToggle.setAttribute("aria-expanded", String(open))
+}
+setHudOpen(!compactLayout.matches)
+hudToggle.addEventListener("click", () => setHudOpen(hudControls.hidden === true))
 
 function renderHud() {
   hud.render({

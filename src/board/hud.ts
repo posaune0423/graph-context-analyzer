@@ -137,7 +137,7 @@ export function createHud(hud: HTMLElement, cal: HTMLElement, accountMenu: HTMLE
     periodBtn.append(`${fmtDayClock(period.from)} → ${fmtDayClock(period.to)}`, h("i", "caret"))
     periodBtn.addEventListener("click", () => (cal.hidden ? openCalendar(periodBtn) : closeCalendar()))
 
-    const items: HTMLElement[] = [h("b", null, "graph context"), periodBtn]
+    const items: HTMLElement[] = [periodBtn]
     if (next.error) {
       const err = h("span", "err", "could not load")
       err.title = next.error
@@ -205,7 +205,7 @@ export function createHud(hud: HTMLElement, cal: HTMLElement, accountMenu: HTMLE
     }
   }
 
-  return { render, closeOverlay: () => closeAccounts(true) || closeCalendar() }
+  return { render, closeOverlay: (restoreFocus = true) => closeAccounts(restoreFocus) || closeCalendar() }
 }
 
 function legend(views: Iterable<SessionView>): HTMLElement {
