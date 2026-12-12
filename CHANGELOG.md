@@ -1,5 +1,28 @@
 # Changelog
 
+## v0.3.0
+
+### Documentation
+
+- Separate release sections for v0.2.0
+
+### Features
+
+- Show the last seven days by default
+
+### Fixes
+
+- Preserve preview identity and detail reads during refresh
+- Keep child details selectable and exercise packaged workers
+
+### Other changes
+
+- Prepare v0.3.0
+
+### Performance
+
+- Parse transcripts in parallel and show recent sessions first
+- Open an interactive history graph before parsing transcripts
 ## v0.2.0
 
 ### Build
@@ -43,7 +66,6 @@
 ### Refactoring
 
 - Separate history adapters, graph assembly and board data
-
 ## v0.1.0
 
 ### Build
