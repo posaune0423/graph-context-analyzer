@@ -2,17 +2,51 @@ name: publish
 
 on:
   push:
-    tags: ["v*"]
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
 
 permissions:
   contents: read
+
+env:
+  # Start at the commit that introduced the standalone gta CLI.
+  CHANGELOG_START: 2b6a9a40a142997abf8b9b06144fb158ed413e4c^
 
 jobs:
   verify:
     uses: ./.github/workflows/ci.yml
 
-  jsr:
+  release:
     needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+        with:
+          tool: git-cliff@2.14.2
+      - name: Generate release notes
+        run: |
+          git-cliff --offline --use-branch-tags --current --strip header \
+            "$CHANGELOG_START..$GITHUB_REF_NAME" --output "$RUNNER_TEMP/release-notes.md"
+      - name: Create the GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [[ "$draft" == false ]]; then exit 0; fi
+            echo "::error::A draft release already exists for $GITHUB_REF_NAME. Publish it before retrying."
+            exit 1
+          fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" \
+            --notes-file "$RUNNER_TEMP/release-notes.md"
+
+  jsr:
+    needs: release
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -27,7 +61,7 @@ jobs:
       - run: deno publish
 
   npm:
-    needs: verify
+    needs: release
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -44,4 +78,55 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - run: deno task npm:build
-      - run: npm publish ./dist/npm --access public --provenance
+      - run: npm publish ./dist/npm --access public
+
+  changelog:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+        with:
+          tool: git-cliff@2.14.2
+      - name: Render the changelog through the release tag
+        run: |
+          git-cliff --offline --use-branch-tags "$CHANGELOG_START..$GITHUB_REF_NAME" \
+            --output "$RUNNER_TEMP/CHANGELOG.md"
+      - name: Open a changelog pull request
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch origin main
+          git switch --detach FETCH_HEAD
+          latest=$(git tag --merged HEAD --sort=-version:refname | awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/ && !seen++')
+          if [[ "$latest" != "$GITHUB_REF_NAME" ]]; then
+            echo "Skipping the changelog because $GITHUB_REF_NAME is not the latest stable tag on main."
+            exit 0
+          fi
+
+          cp "$RUNNER_TEMP/CHANGELOG.md" CHANGELOG.md
+          git add CHANGELOG.md
+          if git diff --cached --quiet; then exit 0; fi
+
+          branch="release/changelog-$GITHUB_REF_NAME"
+          existing_pr=$(gh pr list --head "$branch" --base main --json url --jq '.[0].url // empty')
+          if [[ -n "$existing_pr" ]]; then
+            echo "$existing_pr"
+            exit 0
+          fi
+
+          remote_branch=$(git ls-remote --heads origin "refs/heads/$branch")
+          if [[ -z "$remote_branch" ]]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "docs(changelog): record $GITHUB_REF_NAME"
+            git push origin "HEAD:refs/heads/$branch"
+          fi
+          gh pr create --head "$branch" --base main --title "docs(changelog): record $GITHUB_REF_NAME" \
+            --body "Refresh CHANGELOG.md through the $GITHUB_REF_NAME release tag."

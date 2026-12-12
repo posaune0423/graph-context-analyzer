@@ -10,7 +10,8 @@
     "lefthook": "deno run -A npm:lefthook@1.13.6",
     "hooks:install": "deno task lefthook install",
     "npm:build": "deno run -A scripts/build-npm.ts",
-    "npm:check": "deno task npm:build && npm pack --dry-run ./dist/npm && deno run -A scripts/smoke-npm.ts"
+    "npm:check": "deno task npm:build && deno task npm:smoke",
+    "npm:smoke": "npm pack --dry-run ./dist/npm && deno run -A scripts/smoke-npm.ts"
   },
   "imports": {
     "@std/expect": "jsr:@std/expect@^1.0.0",

@@ -17,19 +17,31 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.9.x
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-          package-manager-cache: false
-      - name: Match the release tag to the package version
+      - name: Match the release tag to deno.json
         if: github.ref_type == 'tag'
         run: |
           deno eval '
             import config from "./deno.json" with { type: "json" }
             const expected = "v" + config.version
-            if (Deno.args[0] !== expected) throw new Error("Expected tag " + expected)
+            if (Deno.args[0] !== expected) {
+              throw new Error("deno.json expects tag " + expected + ", got " + Deno.args[0])
+            }
           ' "$GITHUB_REF_NAME"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
       - run: deno install --frozen
+      - run: deno task npm:build
+      - name: Match the release tag to the npm package
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          expected=$(node -p '"v" + require("./dist/npm/package.json").version')
+          if [[ "$GITHUB_REF_NAME" != "$expected" ]]; then
+            echo "::error::The npm package expects tag $expected, got $GITHUB_REF_NAME."
+            exit 1
+          fi
       - run: deno task check
       - run: deno publish --dry-run
-      - run: deno task npm:check
+      - run: deno task npm:smoke
