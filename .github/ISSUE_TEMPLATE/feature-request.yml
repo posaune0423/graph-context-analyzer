@@ -1,0 +1,21 @@
+name: Feature request
+description: Suggest a change to gta.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. Use synthetic examples and keep real transcripts, board exports, and screenshots of real data out of the issue.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe your workflow and where you get stuck.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What should gta do?
+      description: Describe the behavior you would like to see and any workarounds you use today.
+    validations:
+      required: true
