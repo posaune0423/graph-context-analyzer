@@ -50,7 +50,7 @@ jobs:
           fi
       - run: deno task check
       - name: Run test coverage
-        run: deno task test:coverage
+        run: env -u FORCE_COLOR NO_COLOR=1 deno task test:coverage
       - name: Publish coverage summary
         if: ${{ !cancelled() && hashFiles('coverage/summary.md') != '' }}
         run: |
