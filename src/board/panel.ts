@@ -250,6 +250,35 @@ export function sessionPanel(ctx: PanelCtx, id: string): HTMLElement[] {
   ]
 }
 
+export function pendingSessionPanel(
+  ctx: PanelCtx,
+  id: string,
+  { message, retry }: { message: string; retry?: () => void },
+): HTMLElement[] {
+  const view = ctx.views.get(id)
+  if (!view) return []
+  const s = view.s
+  const body = h("div", "pending-session")
+  body.append(h("p", "empty", message))
+  if (retry) {
+    const button = h("button", "retry", "Retry analysis")
+    button.addEventListener("click", retry)
+    body.append(button)
+  }
+  return [head(ctx, s.title || s.id, `${providerName(s.provider)} \u00b7 ${s.role} \u00b7 candidate`, s), body]
+}
+
+export function detailedCandidatePanel(ctx: PanelCtx, id: string): HTMLElement[] {
+  const view = ctx.views.get(id)
+  if (!view) return []
+  const turns = h("div", "turn-links")
+  for (const turn of view.s.turns) {
+    const prompt = (turn.prompt || "(no prompt)").replace(/\s+/g, " ")
+    turns.append(link(ctx, `T${turn.index + 1} \u00b7 ${prompt}`, { kind: "turn", id, index: turn.index }))
+  }
+  return [...sessionPanel(ctx, id), section("Turns", turns)]
+}
+
 function usageRows(t: TurnView): HTMLElement {
   const u = t.turn.usage
   const el = h("div", "usage")

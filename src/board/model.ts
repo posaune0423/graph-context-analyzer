@@ -85,6 +85,7 @@ export type TurnView = {
 
 export type SessionView = {
   s: Session
+  pendingDetails: boolean
   base: Seg[]
   baseTokens: number
   turns: TurnView[]
@@ -144,6 +145,7 @@ export function viewSession(s: Session): SessionView {
   const top = turns.reduce<TurnView | null>((best, t) => (!best || t.peak > best.peak ? t : best), null)
   return {
     s,
+    pendingDetails: s.pendingDetails === true,
     base,
     baseTokens,
     turns,

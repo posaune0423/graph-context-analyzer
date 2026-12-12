@@ -186,7 +186,7 @@ function headNear(c: Card, images: Record<string, string>): Item[] {
     out.push({ t: "box", x, y: cy - 7.5, w: mw + 10, h: 15, r: 3, fill: bg, ring }, text(x + 5, cy, m, F.model, fg, mw))
     x += mw + 10 + gap
   }
-  const n = `${s.turns.length} turn${s.turns.length === 1 ? "" : "s"}`
+  const n = c.view.pendingDetails ? "candidate" : `${s.turns.length} turn${s.turns.length === 1 ? "" : "s"}`
   const nw = measure(F.mono, n)
   const tf = s.role === "bot" ? F.botTitle : F.title
   const [title, tw] = fit(tf, s.title || s.id, X1 - x - gap - nw)
@@ -195,7 +195,7 @@ function headNear(c: Card, images: Record<string, string>): Item[] {
 
   const cy2 = 34.5
   const peak = fmtEst(c.view.peak, c.view.peakMeasured)
-  const pk = c.view.window ? `${peak} / ${fmtTokens(c.view.window)}` : peak
+  const pk = c.view.pendingDetails ? "analyzing\u2026" : c.view.window ? `${peak} / ${fmtTokens(c.view.window)}` : peak
   const pw = measure(F.l2, pk)
   out.push({ ...text(X1, cy2, pk, F.l2, C.ink2, pw), right: true })
   const [rfg, rline] = ROLE[s.role] ?? [C.ink2, C.line]
@@ -251,8 +251,12 @@ function headFar(c: Card, images: Record<string, string>): Item[] {
     x += mw + 16 + gap
   }
   const tf = s.role === "bot" ? F.farBotTitle : F.farTitle
-  const [title, tw] = fit(tf, s.title || s.id, X1 - x)
+  const pending = c.view.pendingDetails
+  const status = pending ? "ANALYZING" : ""
+  const statusW = pending ? measure(F.mono, status) : 0
+  const [title, tw] = fit(tf, s.title || s.id, X1 - x - (pending ? gap + statusW : 0))
   if (title) out.push(text(x, cy, title, tf, s.role === "bot" ? C.ink2 : C.ink, tw))
+  if (pending) out.push({ ...text(X1, cy, status, F.mono, C.ink3, statusW), right: true })
   return out
 }
 

@@ -63,5 +63,5 @@ jobs:
           name: ${{ inputs.changelog_sha && 'lcov-changelog' || 'lcov' }}
           path: coverage/lcov.info
           if-no-files-found: error
-      - run: deno publish --dry-run
+      - run: deno task jsr:check
       - run: deno task npm:smoke

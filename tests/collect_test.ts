@@ -788,7 +788,11 @@ describe("turn previews", () => {
 })
 
 function gtaCommand(args: string[]): Deno.Command {
+  // Isolate GTA's history cache while reusing the test runner's installed dependencies.
+  const info = new Deno.Command(Deno.execPath(), { args: ["info", "--json"] }).outputSync()
+  const { denoDir } = JSON.parse(new TextDecoder().decode(info.stdout)) as { denoDir: string }
   return new Deno.Command(Deno.execPath(), {
+    env: { XDG_CACHE_HOME: path.join(root, "cache"), DENO_DIR: denoDir },
     args: [
       "run",
       "-A",
@@ -846,18 +850,20 @@ describe("gta serve", () => {
     expect(early.sessions.map((s) => s.id)).toEqual([ID.coord])
   })
 
-  test("the live page starts with a few real sessions from the requested period", async () => {
+  test("the live page starts with session metadata across the requested period", async () => {
     const query = `from=${FROM.toISOString()}&to=${TO.toISOString()}`
     const html = await (await fetch(`${base}?${query}`)).text()
     const json = /<script[^>]+id="graph-data"[^>]*>([\s\S]*?)<\/script>/.exec(html)?.[1]
     assert(json)
     const preview: Graph = JSON.parse(json)
-    expect(preview.sessions).toHaveLength(3)
+    expect(preview.sessions.length).toBeGreaterThan(3)
     expect(preview.sessions.map((s) => s.id)).toContain(ID.coord)
     expect(byId(ID.coord, preview).account).toEqual(byId(ID.coord).account)
-    expect(byId(ID.coord, preview).turns.map((t) => t.index)).toEqual([1, 2])
+    expect(byId(ID.coord, preview)).toMatchObject({ pendingDetails: true, title: "Tech lead chat", turns: [] })
+    expect(byId("claude-sub:sub1", preview)).toMatchObject({ title: "look around", parentId: ID.coord })
     const full: Graph = await (await fetch(`${base}graph.json?${query}`)).json()
-    expect(full.sessions.length).toBeGreaterThan(preview.sessions.length)
+    expect(byId(ID.coord, full).turns.map((t) => t.index)).toEqual([1, 2])
+    expect(byId(ID.coord, full).pendingDetails).toBeUndefined()
     expect(byId("claude-sub:orphan1", full).turns).toHaveLength(1)
   })
 
@@ -972,7 +978,88 @@ describe("review fixes", () => {
     }
   })
 
-  test("preview fills its limit from eligible accounts even when other accounts are newer", async () => {
+  test("single-session details use discovered IDs for native, child and journal sessions", async () => {
+    const options = {
+      from: FROM,
+      to: TO,
+      orcaDir: path.join(root, "orca"),
+      botsDir: path.join(root, "bots"),
+      orcaAssets: null,
+      claudeRoots: [path.join(root, "claude")],
+      codexRoots: [path.join(root, "codex")],
+    }
+    await Promise.all(
+      [ID.coord, ID.agy, "claude-sub:sub1", "claude-sub:orphan1", `codex:${ID.codexChild}`].map(async (id) => {
+        const detail = await collect({ ...options, sessionId: id })
+        expect(detail.sessions.map((s) => s.id)).toEqual([id])
+        expect(byId(id, detail).turns.map((t) => t.prompt)).toEqual(byId(id).turns.map((t) => t.prompt))
+        expect(detail.edges).toEqual([])
+      }),
+    )
+    const unknown = await collect({ ...options, sessionId: path.join(root, "claude") })
+    expect(unknown.sessions).toEqual([])
+  })
+
+  test("overview links period-scoped Orca mail and Claude children without loading bodies or assigning turns", async () => {
+    const sub = path.join(root, "claude", "-tmp-bot", ID.coordNative, "subagents", "agent-sub1.jsonl")
+    await Deno.utime(sub, FROM, FROM)
+    const headers = path.join(root, "header-only-orca")
+    writeOrca(headers, path.join(root, "bots", "tech-lead"))
+    const mailDb = new DatabaseSync(path.join(headers, "orchestration.db"))
+    mailDb.exec("alter table messages drop column body")
+    mailDb.exec("alter table tasks drop column spec")
+    mailDb.prepare("insert into messages values (?, ?, ?, ?, ?, ?)").run(
+      "alias-mail",
+      "orca_session_id:resumed",
+      "dispatch:ctx_1",
+      "alias mail",
+      "status",
+      "2026-12-11 10:31:00",
+    )
+    mailDb.close()
+    const sessionDb = new DatabaseSync(path.join(headers, "agent-session-domain.db"))
+    sessionDb.prepare("insert into agent_session_records values (?, ?)").run(
+      "resumed",
+      record("resumed", "claude", { sessionId: ID.coordNative }, {
+        createdAt: FROM.getTime(),
+        updatedAt: TO.getTime(),
+      }),
+    )
+    sessionDb.close()
+    const options = {
+      from: FROM,
+      to: TO,
+      orcaDir: headers,
+      botsDir: path.join(root, "bots"),
+      orcaAssets: null,
+      claudeRoots: [path.join(root, "claude")],
+      codexRoots: [path.join(root, "codex")],
+      overview: true,
+    }
+    const overview = await collect(options)
+    for (const id of ["ctx_1", "m1", "m3", `subagent:${ID.coord}->claude-sub:sub1`]) {
+      const full = graph.edges.find((edge) => edge.id === id)
+      assert(full)
+      expect(overview.edges.find((edge) => edge.id === id)).toMatchObject({
+        kind: full.kind,
+        from: full.from,
+        to: full.to,
+        subject: full.subject,
+        fromTurn: null,
+        toTurn: null,
+        blob: null,
+      })
+    }
+    expect(overview.edges.find((edge) => edge.id === "alias-mail")).toMatchObject({ from: ID.coord, to: ID.worker })
+    expect(overview.edges.map((edge) => edge.id)).not.toContain("m4")
+    expect(overview.blobs).toEqual({})
+    expect(byId("orca:items", overview).pendingDetails).toBeUndefined()
+    expect(byId(ID.worker, overview)).toMatchObject({ parentId: ID.coord, role: "worker" })
+    const restricted = await collect({ ...options, previewAccounts: new Set(["claude:default"] as const) })
+    expect(restricted.edges.some((edge) => edge.from === ID.coord || edge.to === ID.coord)).toBe(false)
+  })
+
+  test("overview includes only eligible provider accounts", async () => {
     const homes = ["selected", "other"].map((name) => path.join(root, "preview-accounts", name, "projects"))
     const at = "2026-12-11T10:30:00Z"
     homes.forEach((projects, i) => {
@@ -996,8 +1083,9 @@ describe("review fixes", () => {
     const full = await collect(options)
     const selected = byId("claude:selected", full)
     assert(selected.account)
-    const preview = await collect({ ...options, previewLimit: 1, previewAccounts: new Set([selected.account.id]) })
-    expect(preview.sessions).toEqual([selected])
+    const preview = await collect({ ...options, overview: true, previewAccounts: new Set([selected.account.id]) })
+    expect(preview.sessions.map((s) => s.id)).toEqual([selected.id])
+    expect(preview.sessions[0]?.account).toEqual(selected.account)
   })
 
   test("a newer journal alias retains the complete graph's canonical session ID in preview", async () => {
@@ -1027,11 +1115,16 @@ describe("review fixes", () => {
       codexRoots: [],
     }
     const full = await collect(options)
-    const preview = await collect({ ...options, previewLimit: 1 })
-    expect(preview.sessions.map((session) => session.id)).toEqual([byId(ID.agy, full).id])
+    const preview = await collect({ ...options, overview: true })
+    expect(preview.sessions.filter((s) => s.nativeId === "agy-native").map((s) => s.id)).toEqual([
+      byId(ID.agy, full).id,
+    ])
+    const detail = await collect({ ...options, sessionId: "resumed" })
+    expect(detail.sessions.map((s) => s.id)).toEqual([ID.agy])
+    expect(detail.sessions[0]?.turns).toEqual(byId(ID.agy, full).turns)
   })
 
-  test("native-only preview prefers recent in-period transcripts and verifies actual turns", async () => {
+  test("native-only overview includes large transcripts and marks provisional dates for full collection", async () => {
     const projects = path.join(root, "preview-projects")
     const add = (id: string, timestamp: string, modified: string) => {
       const file = path.join(projects, "sample", `${id}.jsonl`)
@@ -1048,18 +1141,47 @@ describe("review fixes", () => {
     await Deno.truncate(large, 8 * 1024 * 1024)
     const modified = new Date("2026-12-11T11:55:00Z")
     await Deno.utime(large, modified, modified)
+    const codex = path.join(root, "overview-rollouts")
+    const writeRollout = (date: Date) => {
+      const hex = date.getTime().toString(16).padStart(12, "0")
+      const id = `${hex.slice(0, 8)}-${hex.slice(8)}-7000-8000-000000000000`
+      const day = date.toISOString().slice(0, 10)
+      const file = path.join(codex, `rollout-${day}T00-00-00-${id}.jsonl`)
+      jsonl(file, [])
+      Deno.utimeSync(file, date, date)
+      return `codex:${id}`
+    }
+    const recent = writeRollout(FROM)
+    const future = writeRollout(new Date(TO.getTime() + 86_400_000))
+    writeFileSync(
+      path.join(codex, "session_index.jsonl"),
+      lines([{ id: recent.slice("codex:".length), thread_name: "Indexed task" }]),
+    )
+    writeFileSync(
+      path.join(projects, "sample", "sessions-index.json"),
+      JSON.stringify({
+        entries: [
+          { sessionId: "fresh", summary: "Indexed conversation", projectPath: "/tmp/indexed-project" },
+        ],
+      }),
+    )
     const preview = await collect({
       from: FROM,
       to: TO,
-      previewLimit: 1,
+      overview: true,
       orcaDir: path.join(root, "absent"),
       botsDir: path.join(root, "absent"),
       orcaAssets: null,
       claudeRoots: [projects],
-      codexRoots: [],
+      codexRoots: [codex],
     })
-    expect(preview.sessions.map((s) => s.id)).toEqual(["claude:fresh"])
-    expect(preview.sessions[0]?.turns[0]?.prompt).toBe("fresh")
+    expect(byId(recent, preview).title).toBe("Indexed task")
+    expect(byId("claude:fresh", preview)).toMatchObject({ title: "Indexed conversation", cwd: "/tmp/indexed-project" })
+    expect(byId(recent, preview).startedAt).toBe(FROM.toISOString())
+    expect(preview.sessions.map((s) => s.id)).not.toContain(future)
+    expect(preview.sessions.map((s) => s.id)).toContain("claude:large")
+    expect(byId("claude:fresh", preview)).toMatchObject({ pendingDetails: true, turns: [] })
+    expect(byId("claude:touched", preview).pendingDetails).toBe(true)
   })
 
   test("an unreadable Orca store leaves the native transcripts and a warning", async () => {

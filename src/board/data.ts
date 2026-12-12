@@ -6,6 +6,7 @@ interface BoardDataOptions {
   request?: RequestData
   maxBlobs?: number
   prefetchConcurrency?: number
+  initialBlobRange?: Graph["range"]
 }
 
 function parseGraph(raw: Partial<Graph> | null): Graph {
@@ -30,29 +31,49 @@ export class BoardData {
   private readonly request: RequestData | undefined
   private readonly maxBlobs: number
   private readonly prefetchConcurrency: number
+  private blobRange: Graph["range"] | null
   private active = 0
   private readonly text = new Map<string, string>()
   private pending = new Map<string, Promise<string | null>>()
   private queue: string[] = []
 
-  constructor(embedded: string, { request, maxBlobs = 128, prefetchConcurrency = 4 }: BoardDataOptions = {}) {
+  constructor(
+    embedded: string,
+    { request, maxBlobs = 128, prefetchConcurrency = 4, initialBlobRange }: BoardDataOptions = {},
+  ) {
     this.graph = parseGraph(JSON.parse(embedded || "{}"))
     this.request = request
     this.maxBlobs = maxBlobs
     this.prefetchConcurrency = prefetchConcurrency
+    this.blobRange = initialBlobRange ?? null
   }
 
   async loadRange(range: Graph["range"], signal: AbortSignal): Promise<Graph> {
     if (!this.request) throw new Error("embedded boards cannot collect another range")
-    const res = await this.request(`graph.json?${query(range)}&blobs=0&account=`, { signal })
+    try {
+      const res = await this.request(`graph.json?${query(range)}&blobs=0&account=`, { signal })
+      const body: (Partial<Graph> & { error?: string }) | null = await res.json().catch(() => null)
+      signal.throwIfAborted()
+      if (!res.ok) throw new Error(body?.error ?? `HTTP ${res.status}`)
+      if (!Array.isArray(body?.sessions)) throw new Error("the server sent no graph")
+      this.queue = []
+      this.pending = new Map()
+      this.graph = parseGraph(body)
+      return this.graph
+    } finally {
+      this.blobRange = null
+    }
+  }
+
+  async loadSession(id: string, range: Graph["range"], signal: AbortSignal): Promise<Graph> {
+    if (!this.request) throw new Error("embedded boards cannot load session details")
+    const params = new URLSearchParams({ id, from: range.from, to: range.to })
+    const res = await this.request(`session.json?${params}`, { signal })
     const body: (Partial<Graph> & { error?: string }) | null = await res.json().catch(() => null)
     signal.throwIfAborted()
     if (!res.ok) throw new Error(body?.error ?? `HTTP ${res.status}`)
-    if (!Array.isArray(body?.sessions)) throw new Error("the server sent no graph")
-    this.queue = []
-    this.pending = new Map()
-    this.graph = parseGraph(body)
-    return this.graph
+    if (!Array.isArray(body?.sessions)) throw new Error("the server sent no session details")
+    return parseGraph(body)
   }
 
   blob(key: string | null): string | null | Promise<string | null> {
@@ -69,7 +90,7 @@ export class BoardData {
     const pending = this.pending
     const existing = pending.get(key)
     if (existing) return existing
-    const req = this.request(`blob/${encodeURIComponent(key)}?${query(this.graph.range)}`)
+    const req = this.request(`blob/${encodeURIComponent(key)}?${query(this.blobRange ?? this.graph.range)}`)
       .then(async (res) => {
         if (res.status === 404) return null
         if (!res.ok) throw new Error(`HTTP ${res.status}`)

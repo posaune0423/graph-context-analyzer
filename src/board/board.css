@@ -662,6 +662,34 @@ body.panel-open #hud {
 .lnk:hover {
   text-decoration: underline;
 }
+.turn-links {
+  display: grid;
+  gap: 8px;
+  max-height: 40vh;
+  overflow: auto;
+}
+.turn-links .lnk {
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: var(--bg);
+  overflow-wrap: anywhere;
+}
+.turn-links .lnk:hover {
+  background: var(--hover);
+}
+.pending-session {
+  padding: 14px 0;
+}
+.pending-session p {
+  margin: 0 0 10px;
+}
+.pending-session .retry {
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #fff;
+  cursor: pointer;
+}
 .erow.off {
   cursor: default;
 }

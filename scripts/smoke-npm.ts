@@ -52,6 +52,7 @@ try {
     const stop = new AbortController()
     const server = new Deno.Command("node", {
       args: [bin, "--port", String(occupied.addr.port), ...sourceArgs],
+      env: { XDG_CACHE_HOME: path.join(scratch, "cache") },
       cwd: scratch,
       stdout: "piped",
       signal: AbortSignal.any([stop.signal, AbortSignal.timeout(15_000)]),

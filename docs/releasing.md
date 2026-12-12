@@ -46,6 +46,9 @@ The `publish` workflow compares the tag with `deno.json` and the built npm manif
 the package checks. It generates release notes from Conventional Commits since the previous stable tag on the branch.
 For the first release, the history starts at the commit that introduced the standalone gta CLI.
 
+`deno task jsr:check` builds the board template into `dist/jsr`, runs the staged CLI, and checks the JSR package with
+`deno publish --dry-run`. Users receive the bundled board with its styles and images already embedded.
+
 After GitHub creates the release, the existing OIDC jobs publish to JSR and npm. A separate job opens a pull request
 that updates `CHANGELOG.md` through the tag. Review and merge that pull request after its checks pass.
 

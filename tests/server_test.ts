@@ -68,3 +68,24 @@ Deno.test("host validation follows the bound port, including the default HTTP po
   assertEquals((await handle(request("/graph.json", "127.0.0.1"))).status, 200)
   assertEquals((await handle(request("/graph.json", "[::1]:80"))).status, 200)
 })
+
+Deno.test("disconnecting the session request cancels its detail read", async () => {
+  const controller = new AbortController()
+  const started = Promise.withResolvers<void>()
+  const handle = createBoardHandler({
+    port: () => 4823,
+    defaultPeriod: () => period,
+    accounts: new Set(),
+    load: () => Promise.resolve(graph({})),
+    session: (_period, _id, signal) => {
+      started.resolve()
+      return new Promise((_resolve, reject) =>
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true })
+      )
+    },
+  })
+  const result = handle(new Request(request("/session.json?id=selected"), { signal: controller.signal }))
+  await started.promise
+  controller.abort()
+  assertEquals((await result).status, 499)
+})

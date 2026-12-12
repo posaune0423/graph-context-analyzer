@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import path from "node:path"
 import type { Account } from "../lib/contract.ts"
 import { type accountLabels, canonicalPath } from "../lib/accounts.ts"
-import { record, textValue } from "./transcript.ts"
+import { record, records, textValue } from "./transcript.ts"
 import { ROLLOUT_ID } from "./codex.ts"
 import type { ParseJob } from "./parallel-reader.ts"
 
@@ -23,14 +23,6 @@ export function mtime(file: string): number {
   }
 }
 
-export function fileSize(file: string): number {
-  try {
-    return statSync(file).size
-  } catch {
-    return Infinity
-  }
-}
-
 function list(dir: string, warnings: string[], recursive = false): string[] {
   try {
     return readdirSync(dir, { encoding: "utf8", recursive })
@@ -48,6 +40,17 @@ function* claudeFiles(root: string, warnings: string[]): Generator<[string, stri
       if (f.endsWith(".jsonl")) yield [f.slice(0, -6), path.join(project, f)]
     }
   }
+}
+
+/** Codex v7 thread IDs record an absolute creation time. Confirm it against the rollout's local date. */
+export function rolloutStart(file: string, id: string): number | undefined {
+  if (id[14] !== "7") return undefined
+  const date = /^rollout-(\d{4}-\d{2}-\d{2})T/.exec(path.basename(file))?.[1]
+  if (!date) return undefined
+  const midnight = Date.parse(`${date}T00:00:00Z`)
+  const timestamp = Number.parseInt(id.slice(0, 13).replace("-", ""), 16)
+  const hour = 3_600_000
+  return timestamp >= midnight - 14 * hour && timestamp < midnight + 36 * hour ? timestamp : undefined
 }
 
 function* codexFiles(root: string, warnings: string[]): Generator<[string, string]> {
@@ -99,7 +102,60 @@ export function transcripts(
   return found
 }
 
+interface IndexEntry {
+  title: string | undefined
+  cwd: string | undefined
+}
+
+/** Read each optional provider-maintained title index once during an overview. */
+export function titleLookup(codexRoots: string[]): (file: NativeTranscript, id: string) => IndexEntry | undefined {
+  const roots = codexRoots.map(canonicalPath).sort((a, b) => b.length - a.length)
+  const indexes = new Map<string, Map<string, IndexEntry>>()
+  return (native, id) => {
+    let index: string
+    if (native.provider === "claude") index = path.join(path.dirname(native.file), "sessions-index.json")
+    else {
+      const root = roots.find((r) => native.file.startsWith(r + path.sep))
+      if (!root) return undefined
+      const home = /^(sessions|archived_sessions)$/.test(path.basename(root)) ? path.dirname(root) : root
+      index = path.join(home, "session_index.jsonl")
+    }
+    let entries = indexes.get(index)
+    if (!entries) {
+      entries = new Map()
+      indexes.set(index, entries)
+      try {
+        const size = statSync(index, { throwIfNoEntry: false })?.size
+        if (!size || size > 8 * 1024 * 1024) return undefined
+        const content = readFileSync(index, "utf8")
+        if (native.provider === "claude") {
+          for (const row of records(record(JSON.parse(content))["entries"])) {
+            const key = textValue(row["sessionId"])
+            if (key) {
+              entries.set(key, {
+                title: textValue(row["summary"]) ?? textValue(row["firstPrompt"]),
+                cwd: textValue(row["projectPath"]),
+              })
+            }
+          }
+        } else {
+          for (const line of content.split("\n")) {
+            if (!line.trim()) continue
+            const row = record(JSON.parse(line))
+            const key = textValue(row["id"])
+            if (key) entries.set(key, { title: textValue(row["thread_name"]), cwd: undefined })
+          }
+        }
+      } catch {
+        // Older installations may have no index, and a writer may be appending a row.
+      }
+    }
+    return entries.get(id)
+  }
+}
+
 interface ChildFile extends NativeTranscript {
+  updatedAt: number
   parentNativeId: string
 }
 
@@ -114,7 +170,8 @@ export function* claudeChildren(files: Map<string, NativeTranscript>, since: num
     for (const name of names) {
       if (!/^agent-.+\.jsonl$/.test(name)) continue
       const file = path.join(dir, name)
-      if (mtime(file) >= since) yield { file, provider: "claude", parentNativeId, account: parent.account }
+      const updatedAt = mtime(file)
+      if (updatedAt >= since) yield { file, provider: "claude", parentNativeId, account: parent.account, updatedAt }
     }
   }
 }

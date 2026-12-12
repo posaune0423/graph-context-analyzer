@@ -75,6 +75,8 @@ export interface SessionContext {
 }
 
 export interface Session extends Agent, SessionContext {
+  /** A discovered session whose turns have not yet been checked against the range. */
+  pendingDetails?: true
   id: string // Orca session id, or "<provider>:<native id>" for a native transcript
   title: string
   subtitle: string | null // bot name, subagent type, or Codex nickname

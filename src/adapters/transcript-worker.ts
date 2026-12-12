@@ -1,9 +1,11 @@
 import { readFileSync } from "node:fs"
-import { parentPort } from "node:worker_threads"
+import { parentPort, workerData } from "node:worker_threads"
 import type { RawSession } from "../application/history.ts"
 import { BlobStore } from "../lib/parts.ts"
 import { parseClaude } from "./claude.ts"
 import { parseCodex } from "./codex.ts"
+
+import { openTranscriptCache } from "./transcript-cache.ts"
 
 export type ParseJob = { file: string; provider: "claude" | "codex" }
 export interface ParseReply {
@@ -24,17 +26,27 @@ export function readTranscript({ file, provider }: ParseJob, store: BlobStore): 
   }
 }
 
+export function parseJob(job: ParseJob): ParseReply {
+  const store = new BlobStore()
+  return { file: job.file, result: readTranscript(job, store), blobs: store.blobs }
+}
+
 export function start(): void {
   const port = parentPort
   if (!port) throw new Error("Transcript worker needs a parent port")
   const sent = new Set<string>()
-  port.on("message", (job: ParseJob) => {
-    const store = new BlobStore()
-    const result = readTranscript(job, store)
-    for (const key of Object.keys(store.blobs)) {
-      if (sent.has(key)) delete store.blobs[key]
+  const cache = openTranscriptCache(typeof workerData === "string" ? workerData : undefined)
+  port.on("message", (job: ParseJob | null) => {
+    if (job === null) {
+      cache?.close()
+      port.postMessage(null)
+      return
+    }
+    const reply = cache ? cache.read(job, () => parseJob(job)) : parseJob(job)
+    for (const key of Object.keys(reply.blobs)) {
+      if (sent.has(key)) delete reply.blobs[key]
       else sent.add(key)
     }
-    port.postMessage({ file: job.file, result, blobs: store.blobs } satisfies ParseReply)
+    port.postMessage(reply)
   })
 }
