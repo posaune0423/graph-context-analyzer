@@ -1,5 +1,6 @@
 // Serve the board on localhost so its calendar can load any period: GET / renders, GET /graph.json collects,
 // GET /blob/<key>?from=&to= returns one transcript text the panel asks for, collecting the period again on a miss.
+import { once } from "node:events"
 import process from "node:process"
 import { parseArgs } from "node:util"
 import { openBrowser, range, RANGE_OPTIONS, SOURCE_OPTIONS, SOURCE_USAGE, sources } from "../lib/cli.ts"
@@ -14,8 +15,25 @@ first view; the calendar then asks the server for other periods. Only this machi
 
 ${SOURCE_USAGE}`
 
+const HOSTNAME = "127.0.0.1"
+
+async function listen(port: number, handle: (req: Request) => Promise<Response>): Promise<number> {
+  if (typeof Deno !== "undefined") {
+    return Deno.serve({ hostname: HOSTNAME, port, onListen() {} }, handle).addr.port
+  }
+  const { createAdaptorServer } = await import("@hono/node-server")
+  const server = createAdaptorServer({ fetch: handle, overrideGlobalObjects: false })
+  server.setTimeout(120_000)
+  const listening = once(server, "listening")
+  server.listen(port, HOSTNAME)
+  await listening
+  const addr = server.address()
+  if (!addr || typeof addr === "string") throw new Error("The board server did not bind to TCP")
+  return addr.port
+}
+
 /** `gta serve`: keep a local server so the board's calendar can load any period. */
-export function serve(argv: string[]): void {
+export async function serve(argv: string[]): Promise<void> {
   const { values: args } = parseArgs({
     args: argv,
     options: {
@@ -98,7 +116,7 @@ export function serve(argv: string[]): void {
   function fromLoopback(req: Request): boolean {
     const host = req.headers.get("host") ?? ""
     // Clients leave out the default port, so on port 80 a bare loopback name is this server too.
-    const ports = server.addr.port === 80 ? [":80", ""] : [`:${server.addr.port}`]
+    const ports = port === 80 ? [":80", ""] : [`:${port}`]
     return ["127.0.0.1", "localhost", "[::1]"].some((name) => ports.some((port) => host === `${name}${port}`))
   }
 
@@ -138,15 +156,14 @@ export function serve(argv: string[]): void {
     }
   }
 
-  const serve = (port: number) => Deno.serve({ hostname: "127.0.0.1", port, onListen() {} }, handle)
-  let server: ReturnType<typeof serve>
+  let port: number
   try {
-    server = serve(Number(args.port))
+    port = await listen(Number(args.port), handle)
   } catch {
-    server = serve(0) // the port is taken: let the system pick one
+    port = await listen(0, handle) // the port is taken: let the system pick one
   }
 
-  const url = `http://127.0.0.1:${server.addr.port}/`
+  const url = new URL(`http://${HOSTNAME}:${port}/`).href
   console.log(`board     ${url}`)
   if (args.open) openBrowser(url)
 }

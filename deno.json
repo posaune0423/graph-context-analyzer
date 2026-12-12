@@ -1,13 +1,19 @@
 {
+  "name": "@posaune0423/gta",
   "version": "0.1.0",
+  "license": "MIT",
+  "exports": "./src/cli.ts",
   "tasks": {
     "gta": "deno run -A src/cli.ts",
     "test": "deno test -A",
-    "check": "deno fmt --check && deno lint && deno check src/cli.ts src/board/board.ts && deno task test"
+    "check": "deno fmt --check && deno lint && deno check src/cli.ts src/board/board.ts scripts/*.ts && deno task test",
+    "npm:build": "deno run -A scripts/build-npm.ts",
+    "npm:check": "deno task npm:build && npm pack --dry-run ./dist/npm && deno run -A scripts/smoke-npm.ts"
   },
   "imports": {
     "@std/expect": "jsr:@std/expect@^1.0.0",
     "@std/testing/bdd": "jsr:@std/testing@^1.0.0/bdd",
+    "@hono/node-server": "npm:@hono/node-server@2.1.11",
     "esbuild": "npm:esbuild@0.28.2"
   },
   "compilerOptions": {
@@ -22,10 +28,14 @@
     "include": [
       ".github/workflows",
       "deno.json",
+      "scripts",
       "src",
       "tests"
     ],
-    "exclude": ["src/board/index.html", "src/board/logos"],
+    "exclude": [
+      "src/board/index.html",
+      "src/board/logos"
+    ],
     "semiColons": false,
     "lineWidth": 120
   },
@@ -35,5 +45,14 @@
         "recommended"
       ]
     }
+  },
+  "publish": {
+    "include": [
+      "deno.json",
+      "README.md",
+      "LICENSE",
+      "docs/sources.md",
+      "src"
+    ]
   }
 }

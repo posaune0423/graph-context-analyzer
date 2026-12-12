@@ -1,6 +1,6 @@
 # Where the board's data comes from
 
-`gta` reads these local stores read-only. Nothing is sent anywhere. The graph shape is `src/lib/contract.ts`.
+`gta` reads these local stores without modifying them. Transcript data stays on your machine. The graph shape is `src/lib/contract.ts`.
 
 ## Sessions
 

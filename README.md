@@ -15,6 +15,15 @@ cd graph-context-analyzer
 deno task gta --help
 ```
 
+After the packages are published, you can run the CLI without cloning the repository.
+
+```bash
+deno run -A jsr:@posaune0423/gta --help
+npm exec --package graph-context-analyzer -- gta --help  # Node.js 24+
+```
+
+The JSR CLI loads its versioned board assets from JSR when it renders.
+
 ## 使い方
 
 Run the examples as `deno task gta …` from this checkout.
@@ -47,6 +56,8 @@ gta build --from "2026-12-10 09:00" --to 2026-12-10 --out /tmp/board.html --json
 ```bash
 deno task check
 just test
+deno publish --dry-run
+deno task npm:check  # Requires Node.js 24+
 ```
 
 - 収集側（`src/lib/`）とボード（`src/board/`）が共有するグラフの形は `src/lib/contract.ts` です。

@@ -763,30 +763,35 @@ describe("turn previews", () => {
   })
 })
 
+function gtaCommand(args) {
+  return new Deno.Command(Deno.execPath(), {
+    args: [
+      "run",
+      "-A",
+      path.join(import.meta.dirname, "..", "src", "cli.ts"),
+      ...args,
+      "--orca-dir",
+      path.join(root, "orca"),
+      "--claude-dir",
+      path.join(root, "claude"),
+      "--codex-dir",
+      path.join(root, "codex"),
+      "--bots-dir",
+      path.join(root, "bots"),
+      "--orca-app",
+      path.join(root, "no-orca-app"),
+    ],
+    stdout: "piped",
+    stderr: "inherit",
+  })
+}
+
 describe("gta serve", () => {
   let proc
   let base
 
   beforeAll(async () => {
-    const script = path.join(import.meta.dirname, "..", "src", "cli.ts")
-    proc = new Deno.Command(Deno.execPath(), {
-      args: [
-        "run",
-        "-A",
-        script,
-        "serve",
-        "--port",
-        "0",
-        "--orca-dir",
-        path.join(root, "orca"),
-        "--claude-dir",
-        path.join(root, "claude"),
-      ]
-        .concat(["--codex-dir", path.join(root, "codex"), "--bots-dir", path.join(root, "bots")])
-        .concat(["--orca-app", path.join(root, "no-orca-app")]),
-      stdout: "piped",
-      stderr: "inherit",
-    }).spawn()
+    proc = gtaCommand(["serve", "--port", "0"]).spawn()
     const reader = proc.stdout.getReader()
     let out = ""
     while (!/board\s+(\S+)/.test(out)) {
@@ -1008,30 +1013,17 @@ describe("review fixes", () => {
     const json = path.join(root, "graph.json")
     writeFileSync(out, "old")
     chmodSync(out, 0o644)
-    const run = new Deno.Command(Deno.execPath(), {
-      args: [
-        "run",
-        "-A",
-        path.join(import.meta.dirname, "..", "src", "cli.ts"),
-        "build",
-        "--from",
-        FROM.toISOString(),
-        "--to",
-        TO.toISOString(),
-        "--out",
-        out,
-        "--json",
-        json,
-        "--orca-dir",
-        path.join(root, "orca"),
-        "--claude-dir",
-        path.join(root, "claude"),
-        "--codex-dir",
-        path.join(root, "codex"),
-        "--bots-dir",
-        path.join(root, "bots"),
-      ],
-    }).outputSync()
+    const run = gtaCommand([
+      "build",
+      "--from",
+      FROM.toISOString(),
+      "--to",
+      TO.toISOString(),
+      "--out",
+      out,
+      "--json",
+      json,
+    ]).outputSync()
     expect(run.code).toBe(0)
     expect(statSync(out).mode & 0o777).toBe(0o600)
     expect(statSync(json).mode & 0o777).toBe(0o600)
@@ -1090,23 +1082,7 @@ describe("second review round", () => {
   })
 
   test("gta serve collects the page's period again when a text is not in its cache", async () => {
-    const script = path.join(import.meta.dirname, "..", "src", "cli.ts")
-    const proc = new Deno.Command(Deno.execPath(), {
-      args: [
-        "run",
-        "-A",
-        script,
-        "serve",
-        "--port",
-        "0",
-        "--orca-dir",
-        path.join(root, "orca"),
-        "--claude-dir",
-        path.join(root, "claude"),
-      ].concat(["--codex-dir", path.join(root, "codex"), "--bots-dir", path.join(root, "bots")]),
-      stdout: "piped",
-      stderr: "inherit",
-    }).spawn()
+    const proc = gtaCommand(["serve", "--port", "0"]).spawn()
     try {
       const reader = proc.stdout.getReader()
       let out = ""
