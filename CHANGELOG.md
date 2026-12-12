@@ -43,6 +43,7 @@
 ### Refactoring
 
 - Separate history adapters, graph assembly and board data
+
 ## v0.1.0
 
 ### Build
