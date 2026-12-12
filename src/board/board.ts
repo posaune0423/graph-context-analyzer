@@ -35,7 +35,6 @@ import { bounds, buildWorld, type Hit, hitAt, moved, raise, type World } from ".
 
 const MIN_K = 0.01
 const MAX_K = 3
-const HUD_H = 44
 const ANIM_MS = 200
 const PREFETCH_MS = 150 // hovering this long fetches what the panel would show
 
@@ -69,7 +68,9 @@ let loading: AbortController | null = null
 let loadError: string | null = null
 let world: World
 
-const hud = createHud(byId("hud"), byId("cal"), byId("account-menu"), {
+const hudElement = byId("hud")
+const hudBottom = () => hudElement.getBoundingClientRect().bottom
+const hud = createHud(hudElement, byId("cal"), byId("account-menu"), {
   pickDays,
   toggleProvider,
   toggleAccount,
@@ -101,7 +102,10 @@ function rebuild() {
   focus = null
   // A press that began on the old world must not act on it after the swap.
   if (gesture) [gesture.card, gesture.hit] = [null, null]
-  world = buildWorld(byAccount(byProvider(inPeriod, hidden), accounts), innerWidth / Math.max(1, innerHeight - HUD_H))
+  world = buildWorld(
+    byAccount(byProvider(inPeriod, hidden), accounts),
+    innerWidth / Math.max(1, innerHeight - hudBottom()),
+  )
   select(keepTarget(selected, world.graph))
   renderHud()
 }
@@ -270,7 +274,7 @@ watchDpr()
 
 const clampK = (k: number) => Math.min(MAX_K, Math.max(MIN_K, k))
 const visibleW = () => innerWidth - (panel.hidden ? 0 : panel.offsetWidth)
-const center = () => ({ x: visibleW() / 2, y: innerHeight / 2 })
+const center = () => ({ x: visibleW() / 2, y: (hudBottom() + innerHeight) / 2 })
 
 /** The view at scale k that keeps the world point under the screen point (px, py) where it is. */
 function zoomedAt(from: View, px: number, py: number, k: number): View {
@@ -309,9 +313,10 @@ function fit(animate = true) {
   const { x0, y0, x1, y1 } = bounds(world)
   const pad = 40
   const w = visibleW()
-  const hgt = innerHeight - HUD_H
+  const top = hudBottom()
+  const hgt = innerHeight - top
   const k = clampK(Math.min(1, (w - pad * 2) / (x1 - x0), (hgt - pad * 2) / (y1 - y0)))
-  const to = { k, x: (w - (x1 - x0) * k) / 2 - x0 * k, y: HUD_H + (hgt - (y1 - y0) * k) / 2 - y0 * k }
+  const to = { k, x: (w - (x1 - x0) * k) / 2 - x0 * k, y: top + (hgt - (y1 - y0) * k) / 2 - y0 * k }
   if (animate) return animateTo(to)
   anim = null
   Object.assign(view, to)
@@ -339,7 +344,8 @@ function reveal(t: Target) {
     y = t.kind === "turn" ? (card.anchors.get(t.index) ?? HEAD_Y) : Math.min(card.h / 2, 240)
   }
   const k = Math.max(view.k, 0.9)
-  animateTo({ k, x: visibleW() / 2 - (card.x + CARD_W / 2) * k, y: innerHeight / 2 - (card.y + y) * k }, 260)
+  const c = center()
+  animateTo({ k, x: c.x - (card.x + CARD_W / 2) * k, y: c.y - (card.y + y) * k }, 260, c)
 }
 
 // Selection: the target, plus what it lights; everything else dims.
@@ -659,9 +665,10 @@ function focusOn(f: Focus) {
   const sx1 = sx0 + CARD_W * view.k
   const sy0 = view.y + y0 * view.k
   const sy1 = view.y + y1 * view.k
-  if (sx0 < 0 || sx1 > visibleW() || sy0 < HUD_H || sy1 > innerHeight) {
+  if (sx0 < 0 || sx1 > visibleW() || sy0 < hudBottom() || sy1 > innerHeight) {
     const k = view.k
-    animateTo({ k, x: visibleW() / 2 - (card.x + CARD_W / 2) * k, y: innerHeight / 2 - ((y0 + y1) / 2) * k }, 220)
+    const c = center()
+    animateTo({ k, x: c.x - (card.x + CARD_W / 2) * k, y: c.y - ((y0 + y1) / 2) * k }, 220, c)
   }
   requestDraw()
 }
@@ -671,7 +678,8 @@ const tabOrder = () => [...world.cards.values()].sort((a, b) => a.x - b.x || a.y
 
 /** Start from the card nearest the middle of the view. */
 function focusCenter() {
-  const c = toWorld(visibleW() / 2, innerHeight / 2)
+  const { x, y } = center()
+  const c = toWorld(x, y)
   let best: Card | null = null
   let bestD = Infinity
   for (const card of world.cards.values()) {
