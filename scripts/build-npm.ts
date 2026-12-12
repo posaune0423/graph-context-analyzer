@@ -22,7 +22,7 @@ try {
     packageFile,
     JSON.stringify(
       {
-        name: "graph-context-analyzer",
+        name: config.name,
         version: config.version,
         description: "Explore local agent conversations, context, and handoffs on a zoomable board.",
         type: "module",
