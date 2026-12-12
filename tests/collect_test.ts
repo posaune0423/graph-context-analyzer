@@ -1041,6 +1041,12 @@ describe("review fixes", () => {
     ])
   })
 
+  test("range defaults to the last seven days and preserves a to-only range", () => {
+    const { from, to } = range({})
+    expect(to.getTime() - from.getTime()).toBe(7 * 24 * 60 * 60 * 1000)
+    expect(range({ to: TO.toISOString() }).from.toISOString()).toBe("2026-12-10T12:00:00.000Z")
+  })
+
   test("a day ends at its own local 23:59:59.999, and impossible dates or durations are refused", () => {
     const tz = process.env.TZ
     process.env.TZ = "America/New_York"

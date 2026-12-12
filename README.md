@@ -30,7 +30,7 @@ With Node.js 24 or later, run:
 npx @posaune0423/gta@latest
 ```
 
-Open the URL printed in your terminal (usually `http://127.0.0.1:4823/`) to explore the last 24 hours.
+Open the URL printed in your terminal (usually `http://127.0.0.1:4823/`) to explore the last 7 days.
 Keep the command running to browse other dates. Press Ctrl+C to stop.
 
 ## Supported sources
