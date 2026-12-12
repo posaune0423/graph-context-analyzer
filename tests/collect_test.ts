@@ -16,7 +16,7 @@ import { parseTime, range } from "../src/application/query.ts"
 import { TurnBuilder } from "../src/adapters/transcript.ts"
 import { parseCodex } from "../src/adapters/codex.ts"
 import { BlobStore } from "../src/lib/parts.ts"
-import type { OrcaSession } from "../src/adapters/orca.ts"
+import { Orca, type OrcaSession } from "../src/adapters/orca.ts"
 import { renderBoard } from "../src/lib/render.ts"
 import { byPeriod, byProvider } from "../src/board/filter.ts"
 import { makeGraph } from "./fixtures/synthetic-graph.ts"
@@ -930,6 +930,31 @@ describe("review fixes", () => {
     assert(first && second, "The journal must have both turns")
     expect(first.endedAt).toBe("2026-12-11T10:25:00.000Z")
     expect(second.prompt).toBe("and the README")
+  })
+
+  test("keeps sessions from an Orca provider the board has no mark for", () => {
+    const dir = path.join(root, "extra-provider")
+    mkdirSync(dir)
+    const db = new DatabaseSync(path.join(dir, "agent-session-domain.db"))
+    try {
+      db.exec("create table agent_session_records (session_id text primary key, record_json text not null)")
+      db.prepare("insert into agent_session_records values (?, ?)").run(
+        "demo",
+        JSON.stringify({
+          provider: "example-provider",
+          createdAt: FROM.getTime(),
+          updatedAt: TO.getTime(),
+        }),
+      )
+    } finally {
+      db.close()
+    }
+    const orca = new Orca(dir)
+    try {
+      expect(orca.listSessions(FROM, TO)).toMatchObject([{ id: "demo", provider: "example-provider" }])
+    } finally {
+      orca.close()
+    }
   })
 
   test("an unreadable Orca store leaves the native transcripts and a warning", async () => {

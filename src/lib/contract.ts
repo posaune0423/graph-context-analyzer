@@ -1,6 +1,9 @@
 // The graph the collector writes and the board reads. Both sides depend on this file only.
 
-export type Provider = "claude" | "codex" | "antigravity" | "opencode" | "cursor" | "copilot" | "orca"
+export type KnownProvider = "claude" | "codex" | "antigravity" | "opencode" | "cursor" | "copilot" | "orca"
+
+/** Orca can record sessions from providers with no built-in graph mark. */
+export type Provider = string
 
 export type AccountId = `${Provider}:${string}`
 export type Account = { id: AccountId; label: string }

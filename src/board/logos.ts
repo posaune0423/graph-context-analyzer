@@ -1,6 +1,7 @@
 // Provider marks. Claude, Codex (OpenAI), OpenCode and Copilot are the SVGs Orca draws; Orca has no local
 // mark for Antigravity, Cursor or itself, so those are the macOS app icons.
-import type { Provider, Session } from "../lib/contract.ts"
+import { isKnownProvider } from "../lib/account-filter.ts"
+import type { KnownProvider, Provider, Session } from "../lib/contract.ts"
 import { h } from "./dom.ts"
 import { modelFamily } from "./model.ts"
 // The browser bundle converts these assets to data URLs. Deno only type-checks these imports.
@@ -12,8 +13,16 @@ import cursor from "./logos/cursor.png" with { type: "text" }
 import opencode from "./logos/opencode.svg" with { type: "text" }
 import orca from "./logos/orca.png" with { type: "text" }
 
-const LOGOS: Record<Provider, string> = { claude, codex, antigravity, opencode, cursor, copilot, orca }
-const NAMES: Record<Provider, string> = {
+const LOGOS = {
+  claude,
+  codex,
+  antigravity,
+  opencode,
+  cursor,
+  copilot,
+  orca,
+} satisfies Record<KnownProvider, string>
+const NAMES = {
   claude: "Claude Code",
   codex: "Codex",
   antigravity: "Antigravity",
@@ -21,7 +30,7 @@ const NAMES: Record<Provider, string> = {
   cursor: "Cursor",
   copilot: "GitHub Copilot",
   orca: "Orca",
-}
+} satisfies Record<KnownProvider, string>
 
 function img(cls: string, src: string, name: string): HTMLImageElement {
   const el = h("img", cls)
@@ -32,14 +41,15 @@ function img(cls: string, src: string, name: string): HTMLImageElement {
   return el
 }
 
-export const providerName = (p: Provider): string => NAMES[p] ?? p
+export const providerName = (p: Provider): string => isKnownProvider(p) ? NAMES[p] : p
 
 /** The provider's mark as a data URL, for the canvas; undefined for a provider without one. */
-export const logoSrc = (p: Provider): string | undefined => LOGOS[p]
+export const logoSrc = (p: Provider): string | undefined => isKnownProvider(p) ? LOGOS[p] : undefined
 
 /** The provider's mark; an unknown provider falls back to its name as text. */
 export function providerMark(p: Provider, cls = "prov"): HTMLElement {
-  return LOGOS[p] ? img(cls, LOGOS[p], providerName(p)) : h("span", `${cls} prov-text`, p)
+  const src = logoSrc(p)
+  return src ? img(cls, src, providerName(p)) : h("span", `${cls} prov-text`, p)
 }
 
 /** A bot's picture, or null when the session has none. */

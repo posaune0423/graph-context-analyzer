@@ -2,7 +2,6 @@
 import { existsSync } from "node:fs"
 import path from "node:path"
 import { DatabaseSync } from "node:sqlite"
-import { isProvider } from "../lib/account-filter.ts"
 import type { EdgeKind, Provider } from "../lib/contract.ts"
 import type { RawSession } from "../application/history.ts"
 import { BlobStore, item, part, toolResultPart } from "../lib/parts.ts"
@@ -94,10 +93,10 @@ export class Orca {
       .all(from.getTime(), to.getTime())
     return rows.flatMap((r) => {
       const rec = record(JSON.parse(requiredText(r, "record_json")))
-      const provider = rec["provider"] === "opencode2" ? "opencode" : rec["provider"]
+      const provider = rec["provider"] === "opencode2" ? "opencode" : textValue(rec["provider"])
       const createdAt = numberValue(rec["createdAt"])
       const updatedAt = numberValue(rec["updatedAt"])
-      if (!isProvider(provider) || createdAt === undefined || updatedAt === undefined) return []
+      if (provider === undefined || createdAt === undefined || updatedAt === undefined) return []
       const handle = record(records(rec["providerHandleChain"]).at(-1)?.["handle"])
       const workspace = textValue(record(rec["location"])["workspaceId"]) ?? ""
       const accountHome = textValue(record(rec["accountHome"])["path"]) || null
