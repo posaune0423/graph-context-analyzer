@@ -24,8 +24,8 @@ one. [npm trusted publishing setup](https://docs.npmjs.com/trusted-publishers/#c
 ## Set up changelog pull requests
 
 In **Settings → Actions → General → Workflow permissions**, enable **Allow GitHub Actions to create and approve pull
-requests**. The release workflow uses its GitHub token to open a changelog pull request. If GitHub asks for approval to
-run CI on that pull request, select **Approve workflows to run**.
+requests**. The release workflow uses its GitHub token to open a changelog pull request. It runs CI on the pull request's
+head commit and reports the required `check` status automatically.
 
 ## Tag main
 
@@ -49,5 +49,5 @@ For the first release, the history starts at the commit that introduced the stan
 After GitHub creates the release, the existing OIDC jobs publish to JSR and npm. A separate job opens a pull request
 that updates `CHANGELOG.md` through the tag. Review and merge that pull request after its checks pass.
 
-If registry authorization or changelog pull request creation fails, correct the settings and use **Re-run failed jobs**
-on the tag workflow.
+If a release job fails, fix the cause and use **Re-run failed jobs** on the tag workflow. The changelog pull request's
+`check` status links to that workflow run.

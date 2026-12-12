@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
   workflow_call:
+    inputs:
+      changelog_sha:
+        type: string
+        description: Changelog pull request head commit to check
 
 permissions:
   contents: read
@@ -14,11 +18,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.changelog_sha }}
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.9.x
       - name: Match the release tag to deno.json
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' && inputs.changelog_sha == ''
         run: |
           deno eval '
             import config from "./deno.json" with { type: "json" }
@@ -34,7 +40,7 @@ jobs:
       - run: deno install --frozen
       - run: deno task npm:build
       - name: Match the release tag to the npm package
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' && inputs.changelog_sha == ''
         shell: bash
         run: |
           expected=$(node -p '"v" + require("./dist/npm/package.json").version')
