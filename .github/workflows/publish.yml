@@ -86,6 +86,8 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+    outputs:
+      head_sha: ${{ steps.pull-request.outputs.head_sha }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -98,6 +100,7 @@ jobs:
           git-cliff --offline --use-branch-tags "$CHANGELOG_START..$GITHUB_REF_NAME" \
             --output "$RUNNER_TEMP/CHANGELOG.md"
       - name: Open a changelog pull request
+        id: pull-request
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -115,18 +118,49 @@ jobs:
           if git diff --cached --quiet; then exit 0; fi
 
           branch="release/changelog-$GITHUB_REF_NAME"
-          existing_pr=$(gh pr list --head "$branch" --base main --json url --jq '.[0].url // empty')
-          if [[ -n "$existing_pr" ]]; then
-            echo "$existing_pr"
-            exit 0
-          fi
+          pr_url=$(gh pr list --head "$branch" --base main --json url,isCrossRepository \
+            --jq 'map(select(.isCrossRepository == false)) | .[0].url // empty')
 
-          remote_branch=$(git ls-remote --heads origin "refs/heads/$branch")
-          if [[ -z "$remote_branch" ]]; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git commit -m "docs(changelog): record $GITHUB_REF_NAME"
-            git push origin "HEAD:refs/heads/$branch"
+          if [[ -z "$pr_url" ]]; then
+            remote_branch=$(git ls-remote --heads origin "refs/heads/$branch")
+            if [[ -z "$remote_branch" ]]; then
+              git config user.name "github-actions[bot]"
+              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              git commit -m "docs(changelog): record $GITHUB_REF_NAME"
+              git push origin "HEAD:refs/heads/$branch"
+            fi
+            pr_url=$(gh pr create --head "$branch" --base main --title "docs(changelog): record $GITHUB_REF_NAME" \
+              --body "Refresh CHANGELOG.md through the $GITHUB_REF_NAME release tag.")
           fi
-          gh pr create --head "$branch" --base main --title "docs(changelog): record $GITHUB_REF_NAME" \
-            --body "Refresh CHANGELOG.md through the $GITHUB_REF_NAME release tag."
+          echo "$pr_url"
+          head_sha=$(gh pr view "$pr_url" --json headRefOid --jq .headRefOid)
+          echo "head_sha=$head_sha" >> "$GITHUB_OUTPUT"
+
+  check-changelog:
+    needs: changelog
+    if: needs.changelog.outputs.head_sha != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+    with:
+      changelog_sha: ${{ needs.changelog.outputs.head_sha }}
+
+  changelog-status:
+    needs: [changelog, check-changelog]
+    if: ${{ !cancelled() && needs.changelog.result == 'success' && needs.changelog.outputs.head_sha != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      statuses: write
+    steps:
+      # Commit statuses count toward branch protection even when the CI job runs outside the PR.
+      - name: Report the required check on the changelog commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ needs.changelog.outputs.head_sha }}
+          CHECK_RESULT: ${{ needs.check-changelog.result }}
+        run: |
+          state=failure
+          if [[ "$CHECK_RESULT" == success ]]; then state=success; fi
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" \
+            -f context=check -f state="$state" -f description="Changelog CI: $CHECK_RESULT" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
