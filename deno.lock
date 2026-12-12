@@ -9,7 +9,8 @@
     "jsr:@std/testing@1": "1.0.21",
     "npm:@hono/node-server@2.1.11": "2.1.11_hono@5.0.1",
     "npm:esbuild@0.28.2": "0.28.2",
-    "npm:lefthook@1.13.6": "1.13.6"
+    "npm:lefthook@1.13.6": "1.13.6",
+    "npm:playwright-core@1.65.2": "1.65.2"
   },
   "jsr": {
     "@std/assert@1.0.19": {
@@ -281,6 +282,10 @@
         "lefthook-windows-x64"
       ],
       "scripts": true,
+      "bin": true
+    },
+    "playwright-core@1.65.2": {
+      "integrity": "sha512-aHu9F46Mx5ha9iiB+VLZMUUtex3PBw4am9MHptc0IXaJhz++6YXsH96eEyThwCwMkIUiB8TdZcwXqnb3xKDzmA==",
       "bin": true
     }
   },

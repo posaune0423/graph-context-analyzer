@@ -38,8 +38,9 @@ export function layout(boxes: Box[], links: Link[], rowOffset: RowOffset, aspect
   for (const b of boxes) if (b.parentId && b.parentId !== b.id && byId.has(b.parentId)) join(b.id, b.parentId)
 
   // Tree parent: the recorded parent, else the earliest earlier session that sent this one something.
+  valid.sort((a, b) => a.at.localeCompare(b.at))
   const firstIn = new Map<string, Link>()
-  for (const l of [...valid].sort((a, b) => a.at.localeCompare(b.at))) {
+  for (const l of valid) {
     if (!firstIn.has(l.to) && (rank.get(l.from) ?? 0) < (rank.get(l.to) ?? 0)) firstIn.set(l.to, l)
   }
   const treeParent = new Map<string, string>()
@@ -54,10 +55,12 @@ export function layout(boxes: Box[], links: Link[], rowOffset: RowOffset, aspect
     }
     if (!up) treeParent.set(b.id, p) // no cycle back to b
   }
-  const spawnTurn = (child: string): number | null => {
-    const parent = treeParent.get(child)
-    const l = valid.filter((x) => x.from === parent && x.to === child).sort((a, b) => a.at.localeCompare(b.at))[0]
-    return l?.fromTurn ?? null
+  // The earliest link from the chosen parent anchors the child, even when that link has no turn.
+  const spawnTurns = new Map<string, number | null>()
+  for (const link of valid) {
+    if (treeParent.get(link.to) === link.from && !spawnTurns.has(link.to)) {
+      spawnTurns.set(link.to, link.fromTurn)
+    }
   }
   const children = new Map<string, string[]>()
   const add = (map: Map<string, string[]>, key: string, id: string) => {
@@ -84,7 +87,7 @@ export function layout(boxes: Box[], links: Link[], rowOffset: RowOffset, aspect
       local.set(id, { x: depth * colW, y })
       cursor[depth] = y + (byId.get(id)?.h ?? 0) + GAP_Y
       cols = Math.max(cols, depth + 1)
-      const kids = (children.get(id) ?? []).map((c) => ({ c, off: rowOffset(id, spawnTurn(c)) ?? 0 }))
+      const kids = (children.get(id) ?? []).map((c) => ({ c, off: rowOffset(id, spawnTurns.get(c) ?? null) ?? 0 }))
       kids.sort((a, b) => a.off - b.off || (rank.get(a.c) ?? 0) - (rank.get(b.c) ?? 0))
       for (const { c, off } of kids) place(c, depth + 1, y + off)
     }
