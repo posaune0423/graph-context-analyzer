@@ -1,4 +1,4 @@
-import { copyFile, mkdir, rename, rm } from "node:fs/promises"
+import { cp, mkdir, rename, rm } from "node:fs/promises"
 import path from "node:path"
 import config from "../deno.json" with { type: "json" }
 
@@ -38,8 +38,8 @@ try {
     ) + "\n",
   )
 
-  // The browser bundler imports the TypeScript contract directly.
-  await copyFile("src/lib/contract.ts", path.join(root, "src/lib/contract.ts"))
+  // The board bundles TypeScript imports from src/lib at runtime.
+  await cp("src/lib", path.join(root, "src/lib"), { recursive: true })
   await Deno.writeTextFile(path.join(root, "deno.json"), JSON.stringify({ version: config.version }) + "\n")
   await mkdir(path.join(root, "bin"))
   await Deno.writeTextFile(

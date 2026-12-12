@@ -1,8 +1,19 @@
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import path from "node:path"
+import { byAccount } from "./account-filter.ts"
+import { accountLabels, canonicalPath } from "./accounts.ts"
 import { parseClaude, type SubagentMeta } from "./claude.ts"
 import { parseCodex, ROLLOUT_ID } from "./codex.ts"
-import { carryAfter, type Edge, type EdgeKind, type Graph, type Role, type Session, type Turn } from "./contract.ts"
+import {
+  type AccountId,
+  carryAfter,
+  type Edge,
+  type EdgeKind,
+  type Graph,
+  type Role,
+  type Session,
+  type Turn,
+} from "./contract.ts"
 import { Orca, type OrcaSession, type RawEdge } from "./orca.ts"
 import { BlobStore, cut, referencedBlobs } from "./parts.ts"
 import type { RawSession } from "./raw.ts"
@@ -13,6 +24,7 @@ export type CollectOptions = {
   orcaDir: string
   claudeRoots: string[] // Claude Code projects directories
   codexRoots: string[] // Codex sessions directories
+  accountLabels?: ReadonlyMap<string, string>
   botsDir: string // ~/.orca/bots
   orcaAssets: string | null // Orca.app renderer assets, where bot mascot pictures live
 }
@@ -22,13 +34,6 @@ type Built = { session: Session; raw: RawSession }
 /** Seconds of slack when matching a message to the turn it started. */
 const DELIVERY_SLACK_MS = 5_000
 
-const real = (p: string) => {
-  try {
-    return realpathSync(p)
-  } catch {
-    return p
-  }
-}
 const mtime = (p: string) => {
   try {
     return statSync(p).mtimeMs
@@ -47,25 +52,37 @@ function list(dir: string, warnings: string[], recursive = false): string[] {
   }
 }
 
-function claudeIndex(roots: string[], warnings: string[]): Map<string, string> {
-  const out = new Map<string, string>()
-  for (const root of new Set(roots.filter(existsSync).map(real))) {
-    for (const name of list(root, warnings)) {
-      const full = path.join(root, name)
-      if (!name.endsWith(".jsonl") && existsSync(full) && statSync(full).isDirectory()) {
-        for (const f of list(full, warnings)) if (f.endsWith(".jsonl")) out.set(f.slice(0, -6), path.join(full, f))
-      }
-    }
-  }
-  return out
-}
+type NativeProvider = "claude" | "codex"
+type Transcript = { file: string; homes: ReadonlySet<string> }
 
-function codexIndex(roots: string[], warnings: string[]): Map<string, string> {
-  const out = new Map<string, string>()
-  for (const root of new Set(roots.filter(existsSync).map(real))) {
-    for (const rel of list(root, warnings, true)) {
-      const id = ROLLOUT_ID.exec(rel)?.[1]
-      if (id) out.set(id, path.join(root, rel))
+function transcriptIndex(provider: NativeProvider, roots: string[], warnings: string[]): Map<string, Transcript[]> {
+  const homesByRoot = new Map<string, Set<string>>()
+  for (const dir of roots.filter(existsSync)) {
+    const root = canonicalPath(dir)
+    const home = /^(projects|sessions|archived_sessions)$/.test(path.basename(dir)) ? path.dirname(dir) : dir
+    const homes = homesByRoot.get(root) ?? new Set<string>()
+    homes.add(canonicalPath(home))
+    homesByRoot.set(root, homes)
+  }
+  const out = new Map<string, Transcript[]>()
+  for (const [root, homes] of homesByRoot) {
+    const add = (id: string, file: string) => {
+      const files = out.get(id) ?? []
+      files.push({ file, homes })
+      out.set(id, files)
+    }
+    if (provider === "claude") {
+      for (const name of list(root, warnings)) {
+        const project = path.join(root, name)
+        if (!name.endsWith(".jsonl") && statSync(project, { throwIfNoEntry: false })?.isDirectory()) {
+          for (const f of list(project, warnings)) if (f.endsWith(".jsonl")) add(f.slice(0, -6), path.join(project, f))
+        }
+      }
+    } else {
+      for (const rel of list(root, warnings, true)) {
+        const id = ROLLOUT_ID.exec(rel)?.[1]
+        if (id) add(id, path.join(root, rel))
+      }
     }
   }
   return out
@@ -80,7 +97,7 @@ function bots(botsDir: string): Bot[] {
     if (!d.isDirectory() || !existsSync(file)) return []
     try {
       const bot = JSON.parse(readFileSync(file, "utf8"))
-      return [{ dir: real(path.join(botsDir, d.name)), name: bot.name ?? d.name, picture: bot.avatar ?? null }]
+      return [{ dir: canonicalPath(path.join(botsDir, d.name)), name: bot.name ?? d.name, picture: bot.avatar ?? null }]
     } catch {
       return []
     }
@@ -155,8 +172,30 @@ export async function collect(o: CollectOptions): Promise<Graph> {
   const orca = fromOrca("databases", () => new Orca(o.orcaDir), null)
   if (orca && !orca.sessions) warnings.push(`no Orca session store in ${o.orcaDir}`)
 
-  const claudeFiles = claudeIndex(o.claudeRoots, warnings)
-  const codexFiles = codexIndex(o.codexRoots, warnings)
+  const accountFor = accountLabels(o.accountLabels)
+  const orcaSessions: OrcaSession[] = orca ? fromOrca("sessions", () => orca.listSessions(o.from, o.to), []) : []
+  const recordedHomes = new Map<string, Set<string>>()
+  for (const { provider, nativeId, accountHome } of orcaSessions) {
+    if (!nativeId || !accountHome) continue
+    const key = `${provider}:${nativeId}`
+    const homes = recordedHomes.get(key) ?? new Set<string>()
+    homes.add(canonicalPath(accountHome))
+    recordedHomes.set(key, homes)
+  }
+  const nativeSources = (provider: NativeProvider, roots: string[]) =>
+    new Map(
+      [...transcriptIndex(provider, roots, warnings)].map(([id, files]) => {
+        const recorded = recordedHomes.get(`${provider}:${id}`)
+        const homes = recorded ?? new Set(files.flatMap((f) => [...f.homes]))
+        const home = homes.size === 1 ? ([...homes][0] ?? null) : null
+        const matching = home ? files.filter((f) => f.homes.has(home)) : []
+        const [first, ...rest] = matching.length ? matching : files
+        const transcript = rest.reduce((latest, f) => (mtime(f.file) >= mtime(latest.file) ? f : latest), first)
+        return [id, { file: transcript.file, account: accountFor(provider, home, homes.size > 1) }]
+      }),
+    )
+  const claudeFiles = nativeSources("claude", o.claudeRoots)
+  const codexFiles = nativeSources("codex", o.codexRoots)
   const botDirs = bots(o.botsDir)
   const images: Record<string, string> = {}
   const picture = (bot: Bot | undefined): string | null => {
@@ -170,6 +209,7 @@ export async function collect(o: CollectOptions): Promise<Graph> {
   }
   const built = new Map<string, Built>()
   const byNative = new Map<string, string>() // "<provider>:<native id>" -> session id
+  const aliases = new Map<string, string>() // resumed Orca sessions can refer to the same native transcript
   const consumed = new Set<string>()
 
   const read = (file: string, parse: typeof parseClaude) => {
@@ -185,12 +225,19 @@ export async function collect(o: CollectOptions): Promise<Graph> {
   const add = (id: string, raw: RawSession, role: Role, extra: Partial<Session> = {}) => {
     const { turns, before, carried } = inRange(raw, from, to)
     if (!turns.length) return
-    byNative.set(`${raw.provider}:${raw.nativeId}`, id)
+    const key = `${raw.provider}:${raw.nativeId}`
+    const previous = byNative.get(key)
+    if (previous && previous !== id) {
+      aliases.set(id, previous)
+      return
+    }
+    byNative.set(key, id)
     built.set(id, {
       raw,
       session: {
         id,
         provider: raw.provider,
+        account: accountFor(raw.provider, null),
         role,
         title: raw.title ?? (cut(turns[0].prompt, 80) || raw.nativeId),
         subtitle: raw.subtitle,
@@ -212,44 +259,55 @@ export async function collect(o: CollectOptions): Promise<Graph> {
   }
 
   // 1. Sessions Orca tracks, read from the provider's own transcript when there is one.
-  const orcaSessions: OrcaSession[] = orca ? fromOrca("sessions", () => orca.listSessions(o.from, o.to), []) : []
   for (const s of orcaSessions) {
-    const claude = s.provider === "claude" && s.nativeId ? claudeFiles.get(s.nativeId) : undefined
-    const codex = s.provider === "codex" && s.nativeId ? codexFiles.get(s.nativeId) : undefined
-    const raw = claude
-      ? read(claude, parseClaude)
-      : codex
-      ? read(codex, parseCodex)
-      : fromOrca(`journal of ${s.id}`, () => orca!.journalSession(s, store), null)
+    const key = `${s.provider}:${s.nativeId}`
+    const previous = s.nativeId ? byNative.get(key) : undefined
+    if (previous) {
+      aliases.set(s.id, previous)
+      continue
+    }
+    const native = s.nativeId
+      ? s.provider === "claude"
+        ? claudeFiles.get(s.nativeId)
+        : s.provider === "codex"
+        ? codexFiles.get(s.nativeId)
+        : undefined
+      : undefined
+    const raw = native
+      ? read(native.file, s.provider === "claude" ? parseClaude : parseCodex)
+      : orca && fromOrca(`journal of ${s.id}`, () => orca.journalSession(s, store), null)
     if (!raw) continue
     raw.title = s.title ?? raw.title
     raw.model ??= s.model
     raw.cwd = s.cwd ?? raw.cwd
-    const cwd = raw.cwd ? real(raw.cwd) : null
+    const cwd = raw.cwd ? canonicalPath(raw.cwd) : null
     const bot = botDirs.find((b) => cwd && (cwd === b.dir || cwd.startsWith(`${b.dir}${path.sep}`)))
-    add(s.id, raw, bot ? "bot" : "chat", bot ? { subtitle: bot.name, avatar: picture(bot) } : {})
+    const homes = recordedHomes.get(key)
+    const home = homes?.values().next().value ?? (s.accountHome ? canonicalPath(s.accountHome) : null)
+    const account = native?.account ?? accountFor(s.provider, home, (homes?.size ?? 0) > 1)
+    add(s.id, raw, bot ? "bot" : "chat", { account, ...(bot ? { subtitle: bot.name, avatar: picture(bot) } : {}) })
   }
 
   // 2. Transcripts written in the range that Orca does not track.
-  for (const [id, file] of claudeFiles) {
+  for (const [id, { file, account }] of claudeFiles) {
     if (!consumed.has(file) && mtime(file) >= since) {
       const raw = read(file, parseClaude)
-      if (raw) add(`claude:${id}`, raw, "external")
+      if (raw) add(`claude:${id}`, raw, "external", { account })
     }
   }
   const codexChildren: RawSession[] = []
-  for (const [id, file] of codexFiles) {
+  for (const [id, { file, account }] of codexFiles) {
     if (consumed.has(file) || mtime(file) < since) continue
     const raw = read(file, parseCodex)
     if (!raw) continue
     if (raw.parentNativeId) codexChildren.push(raw)
-    add(`codex:${id}`, raw, raw.parentNativeId ? "subagent" : "external")
+    add(`codex:${id}`, raw, raw.parentNativeId ? "subagent" : "external", { account })
   }
 
   // 3. Claude subagents next to their parent transcript. A child can run inside the range while its parent
   // has no turn there, so every parent folder is scanned; edges are drawn only when both cards exist.
   const edges: Edge[] = []
-  for (const [parentNative, parentFile] of claudeFiles) {
+  for (const [parentNative, { file: parentFile, account }] of claudeFiles) {
     const dir = path.join(parentFile.slice(0, -".jsonl".length), "subagents")
     if (!existsSync(dir)) continue
     const parentId = byNative.get(`claude:${parentNative}`)
@@ -268,7 +326,7 @@ export async function collect(o: CollectOptions): Promise<Graph> {
       raw.title = meta.description ?? raw.title
       raw.subtitle = meta.agentType ?? null
       const id = `claude-sub:${raw.nativeId}`
-      add(id, raw, "subagent", { parentId: parent?.session.id ?? null })
+      add(id, raw, "subagent", { account, parentId: parent?.session.id ?? null })
       const child = built.get(id)?.session
       if (!child || !parent) continue
       const spawn = parent.raw.spawns.find((s) => s.toolUseId === meta.toolUseId)
@@ -337,7 +395,11 @@ export async function collect(o: CollectOptions): Promise<Graph> {
       () => null,
     )
     : () => null
-  const toSession = (id: string | null) => (id?.startsWith("native:") ? (byNative.get(id.slice(7)) ?? null) : id)
+  const toSession = (id: string | null) => {
+    if (!id) return null
+    if (id.startsWith("native:")) return byNative.get(id.slice(7)) ?? null
+    return aliases.get(id) ?? id
+  }
   for (const b of built.values()) {
     b.raw.turns.forEach((t, i) => {
       const turn = b.session.turns.find((x) => x.index === i)
@@ -376,18 +438,16 @@ export async function collect(o: CollectOptions): Promise<Graph> {
   orca?.close()
 
   const sessions = [...built.values()].map((b) => b.session).sort((a, b) => a.startedAt.localeCompare(b.startedAt))
-  const parts = sessions.flatMap((s) => [...s.base, ...s.turns.flatMap((t) => t.added)])
-  const keys = [...parts.flatMap((p) => [p.blob, ...(p.items ?? []).map((i) => i.blob)]), ...edges.map((e) => e.blob)]
-  return {
+  return trimContent({
     version: 1,
     range: { from, to },
     generatedAt: new Date().toISOString(),
     sessions,
     edges: edges.sort((a, b) => a.at.localeCompare(b.at)),
-    blobs: referencedBlobs(store.blobs, keys),
+    blobs: store.blobs,
     images,
     warnings,
-  }
+  })
 
   function link(
     kind: EdgeKind,
@@ -409,6 +469,25 @@ export async function collect(o: CollectOptions): Promise<Graph> {
       subject: subject ?? kind,
       blob: null,
     }
+  }
+}
+
+/** Filter an export, including the text and pictures reachable from the selected sessions. */
+export function accountExport(graph: Graph, accounts: ReadonlySet<AccountId>): Graph {
+  return accounts.size ? trimContent(byAccount(graph, accounts)) : graph
+}
+
+function trimContent(graph: Graph): Graph {
+  const parts = graph.sessions.flatMap((s) => [...s.base, ...s.turns.flatMap((t) => t.added)])
+  const keys = [
+    ...parts.flatMap((p) => [p.blob, ...(p.items ?? []).map((i) => i.blob)]),
+    ...graph.edges.map((e) => e.blob),
+  ]
+  const avatars = new Set(graph.sessions.map((s) => s.avatar))
+  return {
+    ...graph,
+    blobs: referencedBlobs(graph.blobs, keys),
+    images: Object.fromEntries(Object.entries(graph.images).filter(([key]) => avatars.has(key))),
   }
 }
 
@@ -439,6 +518,7 @@ function ensureItemsMailbox(built: Map<string, Built>, at: string) {
     session: {
       id: "orca:items",
       provider: "orca",
+      account: { id: "orca:default", label: "orca:default" },
       role: "system",
       title: "Orca items",
       subtitle: "item tracker mailbox",

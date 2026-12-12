@@ -4,6 +4,8 @@ import { readdirSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import process from "node:process"
+import { isAccountId } from "./account-filter.ts"
+import { homePath, readAccountLabels } from "./accounts.ts"
 import type { CollectOptions } from "./graph.ts"
 
 const HOME = os.homedir()
@@ -12,6 +14,10 @@ export const SOURCE_OPTIONS = {
   "orca-dir": { type: "string", default: path.join(HOME, "Library", "Application Support", "orca") },
   "claude-dir": { type: "string", multiple: true },
   "codex-dir": { type: "string", multiple: true },
+  "claude-home": { type: "string", multiple: true },
+  "codex-home": { type: "string", multiple: true },
+  "account-config": { type: "string" },
+  account: { type: "string", multiple: true },
   "bots-dir": { type: "string", default: path.join(HOME, ".orca", "bots") },
   "orca-app": { type: "string", default: "/Applications/Orca.app" },
 } as const
@@ -24,43 +30,71 @@ export const RANGE_OPTIONS = {
 
 export const SOURCE_USAGE =
   `Source overrides (repeatable where noted): --orca-dir, --claude-dir (projects dir, repeatable),
---codex-dir (sessions dir, repeatable), --bots-dir, --orca-app (for bot pictures)`
+--codex-dir (sessions dir, repeatable), --bots-dir, --orca-app (for bot pictures)
+
+Accounts:
+  --claude-home <dir>  Add a Claude config home (repeatable).
+  --codex-home <dir>   Add a Codex home with sessions and archived_sessions (repeatable).
+  --account-config <file.json>  Map home paths to display names, e.g. {"~/claude-lab":"Lab"}.
+                                Relative paths are relative to the config file.
+  --account <id>      Show the named account within its provider (repeatable).
+                      Copy the ID from the account chip tooltip or the board URL.`
 
 type SourceArgs = {
   "orca-dir"?: string
   "claude-dir"?: string[]
   "codex-dir"?: string[]
+  "claude-home"?: string[]
+  "codex-home"?: string[]
+  "account-config"?: string
   "bots-dir"?: string
   "orca-app"?: string
 }
 
 /** Account homes Orca keeps per profile; most link back to ~/.claude and ~/.codex, collect() dedupes. */
-function profileHomes(orcaDir: string, kind: "claude-profiles" | "codex-accounts", sub: string): string[] {
+function profileHomes(orcaDir: string, kind: "claude-profiles" | "codex-accounts"): string[] {
   const root = path.join(orcaDir, kind)
   try {
-    return readdirSync(root).map((id) => path.join(root, id, "home", sub))
+    return readdirSync(root)
+      .map((id) => path.join(root, id, "home"))
+      .sort()
   } catch {
     return []
   }
+}
+
+export function accountSelection(values: string[]) {
+  const ids = values.filter(isAccountId)
+  if (ids.length !== values.length) throw new Error("--account requires an account ID from the board")
+  return new Set(ids)
 }
 
 export function sources(args: SourceArgs): Omit<CollectOptions, "from" | "to"> {
   const env = process.env
   const orcaDir = args["orca-dir"] ?? SOURCE_OPTIONS["orca-dir"].default
   const orcaApp = args["orca-app"] ?? SOURCE_OPTIONS["orca-app"].default
+  const claudeProjects = (home: string) => path.join(homePath(home), "projects")
+  const codexTranscripts = (home: string) =>
+    ["sessions", "archived_sessions"].map((dir) => path.join(homePath(home), dir))
   return {
     orcaDir,
-    claudeRoots: args["claude-dir"] ?? [
-      ...(env.CLAUDE_CONFIG_DIR ? [path.join(env.CLAUDE_CONFIG_DIR, "projects")] : []),
-      path.join(HOME, ".claude", "projects"),
-      ...profileHomes(orcaDir, "claude-profiles", "projects"),
+    claudeRoots: [
+      ...(args["claude-dir"] ?? [
+        ...(env.CLAUDE_CONFIG_DIR ? [claudeProjects(env.CLAUDE_CONFIG_DIR)] : []),
+        claudeProjects(path.join(HOME, ".claude")),
+        ...profileHomes(orcaDir, "claude-profiles").map(claudeProjects),
+      ]),
+      ...(args["claude-home"] ?? []).map(claudeProjects),
     ],
-    codexRoots: args["codex-dir"] ?? [
-      ...(env.CODEX_HOME ? [path.join(env.CODEX_HOME, "sessions")] : []),
-      path.join(HOME, ".codex", "sessions"),
-      path.join(HOME, ".codex", "archived_sessions"),
-      ...profileHomes(orcaDir, "codex-accounts", "sessions"),
+    codexRoots: [
+      ...(args["codex-dir"] ?? [
+        ...(env.CODEX_HOME ? codexTranscripts(env.CODEX_HOME) : []),
+        ...codexTranscripts(path.join(HOME, ".codex")),
+        ...profileHomes(orcaDir, "codex-accounts").flatMap(codexTranscripts),
+      ]),
+      ...(args["codex-home"] ?? []).flatMap(codexTranscripts),
     ],
+    accountLabels: args["account-config"] ? readAccountLabels(homePath(args["account-config"])) : undefined,
     botsDir: args["bots-dir"] ?? SOURCE_OPTIONS["bots-dir"].default,
     orcaAssets: path.join(orcaApp, "Contents", "Resources", "app.asar.unpacked", "out", "renderer", "assets"),
   }

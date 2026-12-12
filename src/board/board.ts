@@ -1,13 +1,22 @@
 // Entry point: read the inlined graph, build the world, then draw it on one canvas. Pan, zoom, drag, hover
 // and select change a little state and ask for a frame; each frame draws what is in view at the detail the
-// scale allows. The world is rebuilt only when the period or the provider filter changes.
-import type { Graph, Provider } from "../lib/contract.ts"
+// scale allows. A period or filter change rebuilds the world.
+import { byAccount, forProvider, isAccountId } from "../lib/account-filter.ts"
+import type { AccountId, Graph, Provider } from "../lib/contract.ts"
 import { type Day, endOf, startOf } from "./calendar.ts"
 import { BAR, type Card, CARD_W, HEAD_Y, type Level, levelOf, ROW_H, ROWS_Y, setExpanded } from "./cards.ts"
 import { byId, h } from "./dom.ts"
 import { draw, type Scene } from "./draw.ts"
 import { edgeStyle } from "./edges.ts"
-import { byPeriod, byProvider, keepTarget, type Period, providerCounts } from "./filter.ts"
+import {
+  type AccountCount,
+  accountCounts,
+  byPeriod,
+  byProvider,
+  keepTarget,
+  type Period,
+  providerCounts,
+} from "./filter.ts"
 import { createHud } from "./hud.ts"
 import { fmtEst, GROUPS, turnKey } from "./model.ts"
 import {
@@ -46,6 +55,11 @@ function parseGraph(raw: Partial<Graph> | null): Graph {
 const data = byId("graph-data")
 /** Served by `gta serve`: a period change fetches graph.json and blob text loads per item. A static file holds both. */
 const live = data.dataset.live === "1"
+const initialQuery = new URLSearchParams(location.search)
+const defaults = decodeURIComponent(data.dataset.accounts ?? "")
+  .split(" ")
+  .filter(isAccountId)
+const accounts = new Set(initialQuery.has("account") ? initialQuery.getAll("account").filter(isAccountId) : defaults)
 
 const board = byId("board")
 const canvas = byId<HTMLCanvasElement>("canvas")
@@ -55,18 +69,24 @@ const zoomLabel = byId("zoom-pct")
 const announce = byId("announce")
 const ctx = canvas.getContext("2d", { alpha: false }) as CanvasRenderingContext2D
 
-// Filter state: the loaded graph, cut to the period, minus hidden providers, is what the world holds.
+// Filter state: the loaded graph is cut to the period, providers and accounts.
 let loaded = parseGraph(JSON.parse(data.textContent || "{}") as Partial<Graph>)
 blobsFrom(loaded.range)
 data.textContent = "" // the parsed graph is the copy that counts
 let period: Period = loaded.range
 const hidden = new Set<Provider>()
 let counts: [Provider, number][] = []
+let accountGroups = new Map<Provider, AccountCount[]>()
 let loading: AbortController | null = null
 let loadError: string | null = null
 let world: World
 
-const hud = createHud(byId("hud"), byId("cal"), { pickDays, toggleProvider })
+const hud = createHud(byId("hud"), byId("cal"), byId("account-menu"), {
+  pickDays,
+  toggleProvider,
+  toggleAccount,
+  resetAccounts,
+})
 
 function renderHud() {
   hud.render({
@@ -76,6 +96,8 @@ function renderHud() {
     limits: live ? null : loaded.range,
     providers: counts,
     hidden,
+    accountGroups,
+    accounts,
     loading: loading !== null,
     error: loadError,
   })
@@ -85,12 +107,13 @@ function renderHud() {
 function rebuild() {
   const inPeriod = byPeriod(loaded, period)
   counts = providerCounts(inPeriod)
+  accountGroups = accountCounts(inPeriod)
   hideTip()
   hover = null
   focus = null
   // A press that began on the old world must not act on it after the swap.
   if (gesture) [gesture.card, gesture.hit] = [null, null]
-  world = buildWorld(byProvider(inPeriod, hidden), innerWidth / Math.max(1, innerHeight - HUD_H))
+  world = buildWorld(byAccount(byProvider(inPeriod, hidden), accounts), innerWidth / Math.max(1, innerHeight - HUD_H))
   select(keepTarget(selected, world.graph))
   renderHud()
 }
@@ -118,7 +141,7 @@ async function load(p: Period) {
   renderHud()
   try {
     const q = `from=${encodeURIComponent(p.from)}&to=${encodeURIComponent(p.to)}`
-    const res = await fetch(`graph.json?${q}&blobs=0`, { signal: ctrl.signal })
+    const res = await fetch(`graph.json?${q}&blobs=0&account=`, { signal: ctrl.signal })
     const body = (await res.json().catch(() => null)) as (Partial<Graph> & { error?: string }) | null
     if (!res.ok) throw new Error(body?.error ?? `HTTP ${res.status}`)
     // A body that did not read as a graph keeps the old board up and reports, rather than showing nothing.
@@ -126,7 +149,7 @@ async function load(p: Period) {
     loaded = parseGraph(body)
     blobsFrom(loaded.range)
     period = loaded.range
-    history.replaceState(history.state, "", `?${q}`)
+    saveQuery(period)
     loading = null
     rebuild()
     fit(false)
@@ -136,6 +159,43 @@ async function load(p: Period) {
     loadError = e instanceof Error ? e.message : String(e)
     renderHud()
   }
+}
+
+function saveQuery(range?: Period) {
+  const url = new URL(location.href)
+  if (range) {
+    url.searchParams.set("from", range.from)
+    url.searchParams.set("to", range.to)
+  }
+  url.searchParams.delete("account")
+  for (const account of accounts) url.searchParams.append("account", account)
+  if (!accounts.size && defaults.length) url.searchParams.set("account", "")
+  history.replaceState(history.state, "", url)
+}
+
+function toggleAccount(provider: Provider, id: AccountId, only: boolean) {
+  const list = accountGroups.get(provider) ?? []
+  const chosen = forProvider(accounts, provider)
+  const on = chosen.length ? new Set(chosen) : new Set(list.map((account) => account.id))
+  if (only) {
+    const alone = on.size === 1 && on.has(id)
+    on.clear()
+    if (!alone) on.add(id)
+  } else if (!on.has(id)) on.add(id)
+  else if (on.size > 1) on.delete(id)
+  else return
+  for (const account of chosen) accounts.delete(account)
+  if (on.size && !list.every((account) => on.has(account.id))) {
+    for (const account of on) accounts.add(account)
+  }
+  saveQuery()
+  rebuild()
+}
+
+function resetAccounts() {
+  accounts.clear()
+  saveQuery()
+  rebuild()
 }
 
 /** Hide or show one provider; with only, show that provider alone (again: show all). One stays on. */
@@ -487,7 +547,7 @@ board.addEventListener(
 document.addEventListener("keydown", (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return
   if (e.key === "Escape") {
-    if (!hud.closeCalendar()) select(null)
+    if (!hud.closeOverlay()) select(null)
   } else if (e.shiftKey && e.code === "Digit1") fit()
   else if (e.shiftKey && e.code === "Digit0") zoomCentered(1)
   else if (e.key === "f" || e.key === "F") fit()

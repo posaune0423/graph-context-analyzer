@@ -4,9 +4,17 @@ import os from "node:os"
 import path from "node:path"
 import process from "node:process"
 import { parseArgs } from "node:util"
-import { openBrowser, range, RANGE_OPTIONS, SOURCE_OPTIONS, SOURCE_USAGE, sources } from "../lib/cli.ts"
-import type { Graph } from "../lib/contract.ts"
-import { collect } from "../lib/graph.ts"
+import {
+  accountSelection,
+  openBrowser,
+  range,
+  RANGE_OPTIONS,
+  SOURCE_OPTIONS,
+  SOURCE_USAGE,
+  sources,
+} from "../lib/cli.ts"
+import type { AccountId } from "../lib/contract.ts"
+import { accountExport, collect } from "../lib/graph.ts"
 import { renderBoard } from "../lib/render.ts"
 
 const USAGE =
@@ -39,8 +47,12 @@ export async function build(argv: string[]): Promise<void> {
 
   let from: Date
   let to: Date
+  let roots: ReturnType<typeof sources>
+  let accounts: Set<AccountId>
   try {
     ;({ from, to } = range(args))
+    roots = sources(args)
+    accounts = accountSelection(args.account ?? [])
   } catch (err) {
     console.error(`${(err as Error).message}\n\n${USAGE}`)
     process.exit(2)
@@ -51,7 +63,7 @@ export async function build(argv: string[]): Promise<void> {
     return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`
   }
 
-  const graph: Graph = await collect({ from, to, ...sources(args) })
+  const graph = accountExport(await collect({ from, to, ...roots }), accounts)
 
   const out = path.resolve(
     args.out ?? path.join(os.homedir(), ".cache", "graph-context-analyzer", `${stamp(from)}_${stamp(to)}.html`),

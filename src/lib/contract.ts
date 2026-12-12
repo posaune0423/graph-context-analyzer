@@ -2,6 +2,9 @@
 
 export type Provider = "claude" | "codex" | "antigravity" | "opencode" | "cursor" | "copilot" | "orca"
 
+export type AccountId = `${Provider}:${string}`
+export type Account = { id: AccountId; label: string }
+
 /**
  * chat: an Orca chat a person drives. bot: an Orca bot chat (~/.orca/bots/<slug>).
  * worker: an Orca session started by a dispatch. subagent: a Claude Agent-tool run or a Codex child thread.
@@ -58,6 +61,7 @@ export type Graph = {
 export type Session = {
   id: string // Orca session id, or "<provider>:<native id>" when Orca does not track it
   provider: Provider
+  account?: Account // older graphs use the provider's default account
   role: Role
   title: string
   subtitle: string | null // bot name, subagent type, or Codex nickname

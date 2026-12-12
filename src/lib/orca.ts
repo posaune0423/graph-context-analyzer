@@ -85,7 +85,7 @@ export class Orca {
         id: r.session_id,
         provider: PROVIDERS[rec.provider] ?? rec.provider,
         nativeId: handle.sessionId ?? handle.threadId ?? handle.nativeId ?? null,
-        accountHome: rec.accountHome?.path ?? null,
+        accountHome: typeof rec.accountHome?.path === "string" && rec.accountHome.path ? rec.accountHome.path : null,
         cwd: rec.launchDirectory ?? (workspace.includes("::") ? workspace.split("::")[1] : null),
         title: rec.conversationName ?? null,
         model: rec.options?.model ?? null,

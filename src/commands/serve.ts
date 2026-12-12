@@ -3,9 +3,17 @@
 import { once } from "node:events"
 import process from "node:process"
 import { parseArgs } from "node:util"
-import { openBrowser, range, RANGE_OPTIONS, SOURCE_OPTIONS, SOURCE_USAGE, sources } from "../lib/cli.ts"
-import type { Graph } from "../lib/contract.ts"
-import { collect } from "../lib/graph.ts"
+import {
+  accountSelection,
+  openBrowser,
+  range,
+  RANGE_OPTIONS,
+  SOURCE_OPTIONS,
+  SOURCE_USAGE,
+  sources,
+} from "../lib/cli.ts"
+import type { AccountId, Graph } from "../lib/contract.ts"
+import { accountExport, collect } from "../lib/graph.ts"
 import { renderBoard } from "../lib/render.ts"
 
 const USAGE = `Usage: gta [serve] [--from <time>] [--to <time>] [--last <N>m|h|d] [--port <n>] [--open]
@@ -50,10 +58,13 @@ export async function serve(argv: string[]): Promise<void> {
     return
   }
 
-  const roots = sources(args)
   // The first view's range, so a bad flag fails now rather than on the first request.
+  let roots: ReturnType<typeof sources>
+  let accounts: Set<AccountId>
   try {
     range(args)
+    roots = sources(args)
+    accounts = accountSelection(args.account ?? [])
   } catch (err) {
     console.error(`${(err as Error).message}\n\n${USAGE}`)
     process.exit(2)
@@ -137,17 +148,22 @@ export async function serve(argv: string[]): Promise<void> {
     }
     if (url.pathname !== "/" && url.pathname !== "/graph.json") return new Response("not found", { status: 404 })
     let period: { from: Date; to: Date }
+    let selection: Set<AccountId>
     try {
       period = requested(url)
+      selection = url.pathname === "/graph.json" && url.searchParams.has("account")
+        ? accountSelection(url.searchParams.getAll("account").filter(Boolean))
+        : accounts
     } catch (err) {
       return Response.json({ error: (err as Error).message }, { status: 400 })
     }
     try {
       const graph = await collect({ ...period, ...roots })
       if (url.pathname === "/graph.json") {
-        return Response.json(url.searchParams.get("blobs") === "0" ? keep(graph) : graph)
+        const selected = accountExport(graph, selection)
+        return Response.json(url.searchParams.get("blobs") === "0" ? keep(selected) : selected)
       }
-      return new Response(await renderBoard(keep(graph), { live: true }), {
+      return new Response(await renderBoard(keep(graph), { live: true, accounts }), {
         headers: { "content-type": "text/html; charset=utf-8" },
       })
     } catch (err) {
