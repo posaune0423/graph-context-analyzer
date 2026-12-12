@@ -335,6 +335,8 @@ export async function collect(
         }
         const raw = read(child)
         if (!raw) continue
+        // Claude child rows may carry the parent sessionId; the agent filename identifies the child.
+        raw.nativeId = childId(child.file)
         const { subtitle, ...relation } = childMetadata(child.file)
         raw.title = relation.description ?? raw.title
         raw.subtitle = subtitle

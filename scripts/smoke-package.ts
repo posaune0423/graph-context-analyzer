@@ -10,17 +10,30 @@ async function run(command: string, args: string[], cwd?: string): Promise<strin
   return new TextDecoder().decode(stdout).trim()
 }
 
-const scratch = await Deno.makeTempDir({ prefix: "gta-npm-" })
+const registry = Deno.args[0]
+if (registry !== "npm" && registry !== "jsr") throw new Error("Specify npm or jsr")
+const scratch = await Deno.makeTempDir({ prefix: "gta-package-" })
 try {
-  const archive = await run("npm", ["pack", "--silent", "--pack-destination", scratch, "./dist/npm"])
-  await run("npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund", path.join(scratch, archive)], scratch)
-  const manifest = path.join(scratch, "node_modules", config.name, "package.json")
-  equal(JSON.parse(await Deno.readTextFile(manifest)).name, config.name)
-  const bin = path.join(scratch, "node_modules", ".bin", "gta")
-  const alias = path.join(scratch, "node_modules", ".bin", "graph-context-analyzer")
-  equal(await run("npx", ["--offline", `${config.name}@${config.version}`, "--version"], scratch), config.version)
-  equal(await run("node", [alias, "--version"], scratch), config.version)
+  const cli = registry === "npm" ? "node" : Deno.execPath()
+  const stage = path.resolve("dist/jsr")
+  let args: string[]
+  const env: Record<string, string> = { XDG_CACHE_HOME: path.join(scratch, "cache") }
+  if (registry === "npm") {
+    const archive = await run("npm", ["pack", "--silent", "--pack-destination", scratch, "./dist/npm"])
+    await run("npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund", path.join(scratch, archive)], scratch)
+    const manifest = path.join(scratch, "node_modules", config.name, "package.json")
+    equal(JSON.parse(await Deno.readTextFile(manifest)).name, config.name)
+    const bin = path.join(scratch, "node_modules", ".bin", "gta")
+    const alias = path.join(scratch, "node_modules", ".bin", "graph-context-analyzer")
+    equal(await run("npx", ["--offline", `${config.name}@${config.version}`, "--version"], scratch), config.version)
+    equal(await run("node", [alias, "--version"], scratch), config.version)
 
+    args = [bin]
+  } else {
+    args = ["run", "--no-lock", "-A", "--config", path.join(stage, "deno.json"), path.join(stage, "src/cli.ts")]
+    equal(await run(cli, [...args, "--version"], scratch), config.version)
+    env["DENO_DIR"] = JSON.parse(await run(cli, ["info", "--json"])).denoDir
+  }
   const root = path.join(scratch, "sources")
   await Deno.mkdir(root)
   const sourceArgs = [
@@ -37,7 +50,7 @@ try {
   ]
   const html = path.join(scratch, "board.html")
   const json = path.join(scratch, "graph.json")
-  await run("node", [bin, "build", "--out", html, "--json", json, ...sourceArgs], scratch)
+  await run(cli, [...args, "build", "--out", html, "--json", json, ...sourceArgs], scratch)
   const saved = await Deno.readTextFile(html)
   match(saved, /<script type="application\/json" id="graph-data">/)
   match(saved, /data:image\/png;base64,/)
@@ -47,12 +60,19 @@ try {
     equal(mode & 0o777, 0o600)
   }
 
+  const project = path.join(root, "sample")
+  await Deno.mkdir(project)
+  const sessionId = crypto.randomUUID()
+  const timestamp = new Date().toISOString()
+  const record = { sessionId, timestamp, type: "user", message: { role: "user", content: "Synthetic release check" } }
+  await Deno.writeTextFile(path.join(project, sessionId + ".jsonl"), JSON.stringify(record) + "\n")
+
   const occupied = Deno.listen({ hostname: "127.0.0.1", port: 0 })
   try {
     const stop = new AbortController()
-    const server = new Deno.Command("node", {
-      args: [bin, "--port", String(occupied.addr.port), ...sourceArgs],
-      env: { XDG_CACHE_HOME: path.join(scratch, "cache") },
+    const server = new Deno.Command(cli, {
+      args: [...args, "--port", String(occupied.addr.port), ...sourceArgs],
+      env,
       cwd: scratch,
       stdout: "piped",
       signal: AbortSignal.any([stop.signal, AbortSignal.timeout(15_000)]),
@@ -72,7 +92,18 @@ try {
       if (port === String(occupied.addr.port)) throw new Error("The CLI did not choose a free port")
       const page = await fetch(url)
       equal(page.status, 200)
-      match(await page.text(), /id="graph-data" data-live="1"/)
+      const embedded = /id="graph-data" data-live="1"[^>]*>([\s\S]*?)<\/script>/.exec(await page.text())
+      if (!embedded?.[1]) throw new Error("Missing live board graph")
+      const overview = JSON.parse(embedded[1])
+      equal(overview.sessions.length, 1)
+      const session = overview.sessions[0]
+      equal(session.pendingDetails, true)
+      const params = new URLSearchParams({ id: session.id, ...overview.range })
+      const detail = await fetch(new URL("session.json?" + params, url))
+      equal(detail.status, 200)
+      const graph = await detail.json()
+      equal(graph.sessions[0].id, session.id)
+      equal(graph.sessions[0].turns[0].prompt, record.message.content)
       const status = await new Promise((resolve, reject) => {
         get(url, { headers: { Host: `example.invalid:${port}` } }, (response) => {
           response.resume()
@@ -92,4 +123,4 @@ try {
   await Deno.remove(scratch, { recursive: true })
 }
 // deno-lint-ignore no-console -- Print the smoke-test result for operators and CI.
-console.log("Packed CLI passed version, build, and loopback serve checks on Node.")
+console.log(`Staged ${registry} CLI passed version, build, and live session detail checks.`)

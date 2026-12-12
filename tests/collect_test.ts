@@ -1001,6 +1001,32 @@ describe("review fixes", () => {
     expect(unknown.sessions).toEqual([])
   })
 
+  test("a Claude child without agentId keeps its file identity when details arrive", async () => {
+    const projects = path.join(root, "child-file-identity")
+    const project = path.join(projects, "project")
+    const at = "2026-12-11T10:20:00Z"
+    jsonl(path.join(project, "parent.jsonl"), [claudeUser(at, "parent prompt", { sessionId: "parent" })])
+    jsonl(path.join(project, "parent", "subagents", "agent-child.jsonl"), [
+      claudeUser(at, "child prompt", { sessionId: "parent", isSidechain: true }),
+    ])
+    const options = {
+      from: FROM,
+      to: TO,
+      orcaDir: path.join(root, "absent"),
+      botsDir: path.join(root, "absent"),
+      orcaAssets: null,
+      claudeRoots: [projects],
+      codexRoots: [],
+    }
+    const overview = await collect({ ...options, overview: true })
+    const child = byId("claude-sub:child", overview)
+    const detail = await collect({ ...options, sessionId: child.id })
+    expect(detail.sessions.map((s) => s.id)).toEqual([child.id])
+    expect(byId(child.id, detail).turns[0]?.prompt).toBe("child prompt")
+    const full = await collect(options)
+    expect(byId(child.id, full)).toMatchObject({ nativeId: child.nativeId, parentId: "claude:parent" })
+  })
+
   test("overview links period-scoped Orca mail and Claude children without loading bodies or assigning turns", async () => {
     const sub = path.join(root, "claude", "-tmp-bot", ID.coordNative, "subagents", "agent-sub1.jsonl")
     await Deno.utime(sub, FROM, FROM)
