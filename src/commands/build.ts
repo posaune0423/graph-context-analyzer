@@ -16,7 +16,7 @@ const USAGE =
   `Usage: gta build [--from <time>] [--to <time>] [--last <N>m|h|d] [--out <file.html>] [--json <file.json>] [--open]
 
 Times are local: 2026-12-11, "2026-12-11 09:30", or ISO 8601. A bare date in --to means the end of that day.
-Default range: the last 24 hours. Default output: ~/.cache/graph-context-analyzer/<from>_<to>.html
+Default range: the last 7 days. Default output: ~/.cache/graph-context-analyzer/<from>_<to>.html
 To pick periods from the board's calendar instead, run gta serve.
 
 ${SOURCE_USAGE}`

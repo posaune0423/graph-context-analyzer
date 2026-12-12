@@ -1,5 +1,9 @@
 import { cp, mkdir, rename, rm } from "node:fs/promises"
+import { createRequire } from "node:module"
 import path from "node:path"
+import { fileURLToPath } from "node:url"
+import { build } from "esbuild"
+import { boardTemplate } from "../src/lib/board-template.ts"
 import config from "../deno.json" with { type: "json" }
 
 const dist = "dist/npm"
@@ -17,7 +21,28 @@ try {
 
   const root = path.join(scratch, "package")
   const packageFile = path.join(root, "package.json")
-  const { dependencies } = JSON.parse(await Deno.readTextFile(packageFile))
+  // Ship the finished page and HTTP adapter so a first npm launch installs no runtime dependencies.
+  await Deno.writeTextFile(
+    path.join(root, "src/lib/board-template.js"),
+    `export async function boardTemplate() { return ${JSON.stringify(await boardTemplate())} }\n`,
+  )
+  const adapter = fileURLToPath(import.meta.resolve("@hono/node-server"))
+  const adapterImports = createRequire(adapter)
+  const listener = path.join(root, "src/server/listen.js")
+  await build({
+    entryPoints: [listener],
+    outfile: listener,
+    allowOverwrite: true,
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    target: "node24",
+    alias: { "@hono/node-server": adapter, "hono/ws": adapterImports.resolve("hono/ws") },
+  })
+  await cp(path.join(path.dirname(adapter), "..", "LICENSE"), path.join(root, "LICENSE-hono-node-server"))
+  await cp(path.join(path.dirname(adapterImports.resolve("hono")), "..", "LICENSE"), path.join(root, "LICENSE-hono"))
+  await rm(path.join(root, "src/board"), { recursive: true })
+
   await Deno.writeTextFile(
     packageFile,
     JSON.stringify(
@@ -43,15 +68,12 @@ try {
         ],
         engines: { node: ">=24" },
         bin: { gta: "bin/gta.js", "graph-context-analyzer": "bin/gta.js" },
-        dependencies,
       },
       null,
       2,
     ) + "\n",
   )
 
-  // The board bundles TypeScript imports from src/lib at runtime.
-  await cp("src/lib", path.join(root, "src/lib"), { recursive: true })
   await Deno.writeTextFile(path.join(root, "deno.json"), JSON.stringify({ version: config.version }) + "\n")
   await mkdir(path.join(root, "bin"))
   await Deno.writeTextFile(

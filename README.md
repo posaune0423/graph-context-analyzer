@@ -30,7 +30,7 @@ With Node.js 24 or later, run:
 npx @posaune0423/gta@latest
 ```
 
-Open the URL printed in your terminal (usually `http://127.0.0.1:4823/`) to explore the last 24 hours.
+Open the URL printed in your terminal (usually `http://127.0.0.1:4823/`) to explore the last 7 days.
 Keep the command running to browse other dates. Press Ctrl+C to stop.
 
 ## Supported sources
@@ -98,7 +98,8 @@ npx @posaune0423/gta@latest build --last 2d --out board.html --json graph.json
 ```
 
 - `gta` runs the same loopback-only server as `gta serve`. Use `--open` to launch your browser and `--port` to choose a
-  port.
+  port. The first view shows discovered sessions as candidate cards while the full range is analyzed. Select a candidate
+  to load its details while the rest of the graph continues to load.
 - `gta serve` and `gta build` accept `--last` with minutes (`m`), hours (`h`), or days (`d`), or a range set with
   `--from` and `--to`. Dates use local time. A date passed to `--to` includes that entire day.
 - `gta build` exports one range as standalone HTML. Use `--out` to choose the HTML path and `--json` for an additional

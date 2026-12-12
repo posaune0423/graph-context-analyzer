@@ -1,19 +1,25 @@
 // deno-lint-ignore-file no-console -- This CLI entry point writes user-facing output and errors.
 // Serve the board on localhost so its calendar can load any period: GET / renders, GET /graph.json collects,
 // GET /blob/<key>?from=&to= returns one transcript text the panel asks for, collecting the period again on a miss.
+import { createHash } from "node:crypto"
+import os from "node:os"
+import path from "node:path"
 import process from "node:process"
 import { parseArgs } from "node:util"
 import { accountSelection, range } from "../application/query.ts"
 import { openBrowser, RANGE_OPTIONS, SOURCE_OPTIONS, SOURCE_USAGE, sources } from "../lib/cli.ts"
 import type { AccountId } from "../lib/contract.ts"
 import { collect } from "../adapters/local-history.ts"
+import { canonicalPath } from "../lib/accounts.ts"
+import { createBoardSnapshot } from "../server/board-snapshot.ts"
 import { createBoardHandler } from "../server/handler.ts"
+import { createSessionLoader } from "../server/session-loader.ts"
 import { HOSTNAME, listen } from "../server/listen.ts"
 
 const USAGE = `Usage: gta [serve] [--from <time>] [--to <time>] [--last <N>m|h|d] [--port <n>] [--open]
 
-Serves the board at http://127.0.0.1:<port>/ (default 4823; 0 picks a free port). The range flags set the
-first view; the calendar then asks the server for other periods. Only this machine can connect.
+Serves the board at http://127.0.0.1:<port>/ (default 4823; 0 picks a free port). The first view shows the
+last 7 days by default. Use the range flags or the calendar to choose another period. Only this machine can connect.
 
 ${SOURCE_USAGE}`
 
@@ -47,12 +53,29 @@ export async function serve(argv: string[]): Promise<void> {
     process.exit(2)
   }
 
+  const cacheRoot = path.join(
+    process.env["XDG_CACHE_HOME"] || path.join(os.homedir(), ".cache"),
+    "graph-context-analyzer",
+  )
+  const scope = createHash("sha256").update(JSON.stringify([
+    canonicalPath(roots.orcaDir),
+    roots.claudeRoots.map(canonicalPath),
+    roots.codexRoots.map(canonicalPath),
+    canonicalPath(roots.botsDir),
+    roots.orcaAssets && canonicalPath(roots.orcaAssets),
+    [...(roots.accountLabels ?? [])],
+  ])).digest("hex")
+  const cacheDir = path.join(cacheRoot, "transcripts-v1")
   let port = Number(args.port)
   const handle = createBoardHandler({
     port: () => port,
     defaultPeriod: () => range(args),
     accounts,
-    load: (period) => collect({ ...period, ...roots }),
+    snapshot: createBoardSnapshot(path.join(cacheRoot, "board-v1"), scope),
+    rolling: !args.from && !args.to,
+    preview: (period, previewAccounts) => collect({ ...period, ...roots, overview: true, previewAccounts }),
+    session: createSessionLoader(roots, cacheDir),
+    load: (period) => collect({ ...period, ...roots, cacheDir }),
   })
   try {
     port = await listen(port, handle)

@@ -1,6 +1,6 @@
 {
   "name": "@posaune0423/gta",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "license": "MIT",
   "exports": "./src/cli.ts",
   "tasks": {
@@ -11,9 +11,11 @@
     "check": "deno fmt --check && deno lint && deno check src/ scripts/ tests/ && deno task test",
     "lefthook": "deno run -A npm:lefthook@1.13.6",
     "hooks:install": "deno task lefthook install",
+    "jsr:build": "deno run -A scripts/build-jsr.ts",
+    "jsr:check": "deno task jsr:build && deno run -A scripts/smoke-package.ts jsr && cd dist/jsr && deno publish --dry-run --allow-dirty",
     "npm:build": "deno run -A scripts/build-npm.ts",
     "npm:check": "deno task npm:build && deno task npm:smoke",
-    "npm:smoke": "npm pack --dry-run ./dist/npm && deno run -A scripts/smoke-npm.ts"
+    "npm:smoke": "npm pack --dry-run ./dist/npm && deno run -A scripts/smoke-package.ts npm"
   },
   "imports": {
     "@std/assert": "jsr:@std/assert@^1.0.19",

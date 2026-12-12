@@ -58,7 +58,9 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.9.x
+      - run: deno task jsr:build
       - run: deno publish
+        working-directory: dist/jsr
 
   npm:
     needs: release

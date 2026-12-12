@@ -2,9 +2,9 @@
 // and select change a little state and ask for a frame; each frame draws what is in view at the detail the
 // scale allows. A period or filter change rebuilds the world.
 import { byAccount, forProvider, isAccountId } from "../lib/account-filter.ts"
-import type { AccountId, Provider } from "../lib/contract.ts"
+import type { AccountId, Graph, Provider } from "../lib/contract.ts"
 import { type Day, endOf, startOf } from "./calendar.ts"
-import { BAR, type Card, CARD_W, HEAD_Y, type Level, levelOf, ROW_H, ROWS_Y, setExpanded } from "./cards.ts"
+import { BAR, type Card, CARD_W, HEAD_H, HEAD_Y, type Level, levelOf, ROW_H, ROWS_Y, setExpanded } from "./cards.ts"
 import { BoardData } from "./data.ts"
 import { byId, h } from "./dom.ts"
 import { draw, drawBackground, type Scene } from "./draw.ts"
@@ -20,13 +20,15 @@ import {
 } from "./filter.ts"
 import { createHud } from "./hud.ts"
 import type { Point } from "./layout.ts"
-import { fmtEst, GROUPS, turnKey } from "./model.ts"
+import { fmtEst, GROUPS, indexGraph, turnKey, viewSession } from "./model.ts"
 import {
   type BarData,
   bars,
   blobKeys,
+  detailedCandidatePanel,
   edgePanel,
   type PanelCtx,
+  pendingSessionPanel,
   sessionPanel,
   type Target,
   turnPanel,
@@ -54,12 +56,26 @@ const tip = byId("tip")
 const zoomLabel = byId("zoom-pct")
 const announce = byId("announce")
 const ctx = canvas.getContext("2d", { alpha: false }) as CanvasRenderingContext2D
+const refreshFrom = data.dataset["refreshFrom"]
+const refreshTo = data.dataset["refreshTo"]
+const refreshPeriod =
+  refreshFrom && refreshTo && Number.isFinite(Date.parse(refreshFrom)) && Number.isFinite(Date.parse(refreshTo))
+    ? { from: refreshFrom, to: refreshTo }
+    : null
 
 // Filter state: the loaded graph is cut to the period, providers and accounts.
 const client = new BoardData(data.textContent ?? "", {
   ...(live ? { request: (url: string, options?: RequestInit) => fetch(url, options) } : {}),
+  ...(refreshPeriod ? { initialBlobRange: refreshPeriod } : {}),
 })
 data.textContent = "" // the parsed graph is the copy that counts
+let preview = live && data.dataset["preview"] === "1"
+let refreshingSaved = preview && refreshPeriod !== null
+const previewStatus = byId("preview-status")
+const previewMessage = byId("preview-message")
+const previewRetry = byId<HTMLButtonElement>("preview-retry")
+let requestedPeriod: Period = client.graph.range
+previewRetry.addEventListener("click", () => void load(requestedPeriod))
 let period: Period = client.graph.range
 const hidden = new Set<Provider>()
 let counts: [Provider, number][] = []
@@ -67,6 +83,10 @@ let accountGroups = new Map<Provider, AccountCount[]>()
 let loading: AbortController | null = null
 let loadError: string | null = null
 let world: World
+let pendingSession: { id: string; graph: Graph } | null = null
+let pendingSessionError: string | null = null
+let pendingSessionRequest: { id: string; controller: AbortController } | null = null
+let previewAnchor: string | null = null
 
 const compactLayout = matchMedia("(max-width: 600px)")
 const hudElement = byId("hud")
@@ -89,6 +109,17 @@ setHudOpen(!compactLayout.matches)
 hudToggle.addEventListener("click", () => setHudOpen(hudControls.hidden === true))
 
 function renderHud(): void {
+  previewStatus.hidden = !preview
+  if (preview) {
+    previewMessage.textContent = loadError
+      ? refreshingSaved ? "Could not update the saved board." : "Could not load the full range."
+      : refreshingSaved
+      ? "Updating saved board\u2026"
+      : client.graph.sessions.length
+      ? "Analyzing candidate sessions\u2026"
+      : "Finding candidate sessions\u2026"
+    previewRetry.hidden = !loadError
+  }
   hud.render({
     shown: world.graph,
     views: world.views.values(),
@@ -137,7 +168,9 @@ function pickDays(a: Day, b: Day): void {
 }
 
 /** Live mode: collect the period on the server, without blob text. The old board stays until the new graph arrives. */
-async function load(p: Period): Promise<void> {
+async function load(p: Period, initial = false): Promise<void> {
+  requestedPeriod = p
+  const startView = { ...view }
   loading?.abort()
   const ctrl = new AbortController()
   loading = ctrl
@@ -147,10 +180,37 @@ async function load(p: Period): Promise<void> {
     const graph = await client.loadRange(p, ctrl.signal)
     if (ctrl.signal.aborted) return
     period = graph.range
-    saveQuery(period)
+    if (!initial) saveQuery(period)
+    pendingSessionRequest?.controller.abort()
+    pendingSessionRequest = null
+    pendingSession = null
+    pendingSessionError = null
     loading = null
+    preview = false
+    refreshingSaved = false
+    const viewChanged = view.x !== startView.x || view.y !== startView.y || view.k !== startView.k
+    const keepView = initial && (selected || previewAnchor || viewChanged)
+    // Keep the same session under the reader when the full layout moves its card.
+    const c = center()
+    const anchor = keepView
+      ? (selected && world.cards.get(selected.id)) ||
+        (previewAnchor && !viewChanged ? world.cards.get(previewAnchor) : undefined) ||
+        [...world.cards.values()].sort((a, b) =>
+          Math.hypot(view.x + a.x * view.k - c.x, view.y + a.y * view.k - c.y) -
+          Math.hypot(view.x + b.x * view.k - c.x, view.y + b.y * view.k - c.y)
+        )[0]
+      : undefined
     rebuild()
-    fit(false)
+    const replacement = anchor && world.cards.get(anchor.view.s.id)
+    if (anchor && replacement) {
+      anim = null
+      view.x += (anchor.x - replacement.x) * view.k
+      view.y += (anchor.y - replacement.y) * view.k
+      if (pinch) startPinch()
+      requestDraw()
+    } else fit(false)
+    previewAnchor = null
+    document.body.dataset["complete"] = "1"
   } catch (e) {
     if (ctrl.signal.aborted) return
     loading = null
@@ -408,6 +468,34 @@ function fit(animate = true): void {
   requestDraw()
 }
 
+/** Keep the newest discovered card readable during the first scan; the fit control still shows every candidate. */
+function focusLatestCandidate(): void {
+  const from = Date.parse(period.from)
+  const to = Date.parse(period.to)
+  const recency = (card: Card) => Date.parse(card.view.s.endedAt)
+  const rank = (at: number) => at >= from && at <= to ? 0 : at > to ? 1 : 2
+  const latest = [...world.cards.values()]
+    .filter((card) => card.view.pendingDetails)
+    .sort((a, b) => {
+      const aAt = recency(a)
+      const bAt = recency(b)
+      const byRange = rank(aAt) - rank(bAt)
+      if (byRange) return byRange
+      const byTime = rank(aAt) === 1 ? aAt - bAt : bAt - aAt
+      return byTime || b.view.s.id.localeCompare(a.view.s.id)
+    })[0]
+  if (!latest) return
+  previewAnchor = latest.view.s.id
+  const k = clampK(Math.min(0.9, (visibleW() - 32) / CARD_W))
+  const c = center()
+  Object.assign(view, {
+    k,
+    x: c.x - (latest.x + CARD_W / 2) * k,
+    y: c.y - (latest.y + HEAD_H / 2) * k,
+  })
+  requestDraw()
+}
+
 /** Ease to scale k around the middle of the free area. */
 function zoomCentered(k: number): void {
   const c = center()
@@ -438,8 +526,42 @@ function reveal(t: Target): void {
 let selected: Target | null = null
 let lit: Scene["lit"] = null
 
+function requestPendingSession(id: string): void {
+  const source = client.graph
+  const controller = new AbortController()
+  pendingSessionRequest = { id, controller }
+  pendingSessionError = null
+  renderPanel()
+  void client.loadSession(id, source.range, controller.signal).then((graph) => {
+    if (
+      controller.signal.aborted || client.graph !== source || selected?.kind === "edge" || selected?.id !== id
+    ) return
+    pendingSession = graph.sessions.some((session) => session.id === id) ? { id, graph } : null
+    if (!pendingSession) pendingSessionError = "No session details were found in the selected range."
+  }).catch((error: unknown) => {
+    if (controller.signal.aborted || selected?.kind === "edge" || selected?.id !== id) return
+    pendingSessionError = error instanceof Error ? error.message : String(error)
+  }).finally(() => {
+    if (pendingSessionRequest?.controller !== controller) return
+    pendingSessionRequest = null
+    renderPanel()
+  })
+}
+
+function syncPendingSession(target: Target | null): void {
+  const id = target && target.kind !== "edge" && world.views.get(target.id)?.pendingDetails ? target.id : null
+  if (pendingSessionRequest && pendingSessionRequest.id !== id) {
+    pendingSessionRequest.controller.abort()
+    pendingSessionRequest = null
+  }
+  if (pendingSession?.id !== id) pendingSession = null
+  if (id === null) pendingSessionError = null
+  else if (pendingSession?.id !== id && pendingSessionRequest?.id !== id) requestPendingSession(id)
+}
+
 function select(t: Target | null): void {
   selected = t
+  syncPendingSession(t)
   lit = null
   if (t) {
     const { cards, index, childrenOf } = world
@@ -466,7 +588,10 @@ function select(t: Target | null): void {
       if (e) light(e)
     }
     lit = { cards: litCards, edges: litEdges }
-    if (live) client.prefetch(blobKeys(world.graph, t, true))
+    if (live) {
+      const detail = pendingSession?.id === t.id ? pendingSession.graph : world.graph
+      client.prefetch(blobKeys(detail, t, true))
+    }
   }
   renderPanel()
   requestDraw()
@@ -474,24 +599,62 @@ function select(t: Target | null): void {
 
 function renderPanel(): void {
   const t = selected
+  const id = t && t.kind !== "edge" ? t.id : null
+  const detail = id && pendingSession?.id === id
+    ? pendingSession.graph.sessions.find((session) => session.id === id)
+    : undefined
+  const candidate = id ? world.views.get(id)?.s : undefined
+  const source = detail && candidate
+    ? {
+      ...detail,
+      role: candidate.role,
+      parentId: candidate.parentId,
+      ...(candidate.account ? { account: candidate.account } : {}),
+    }
+    : detail
+  const graph = source
+    ? {
+      ...world.graph,
+      sessions: world.graph.sessions.map((session) => session.id === source.id ? source : session),
+      edges: [
+        ...new Map([...world.graph.edges, ...(pendingSession?.graph.edges ?? [])].map((edge) => [edge.id, edge]))
+          .values(),
+      ],
+      blobs: { ...world.graph.blobs, ...(pendingSession?.graph.blobs ?? {}) },
+    }
+    : world.graph
+  const index = source ? indexGraph(graph) : world.index
+  const views = source ? new Map(world.views).set(source.id, viewSession(source)) : world.views
+  const edges = source ? new Map(graph.edges.map((edge) => [edge.id, edge])) : world.edgesById
   const ctx: PanelCtx = {
-    graph: world.graph,
+    graph,
     data: client,
-    index: world.index,
-    views: world.views,
-    edges: world.edgesById,
+    index,
+    views,
+    edges,
     go: (t) => {
       select(t)
       reveal(t)
     },
     close: () => select(null),
   }
-  const content = !t
-    ? []
-    : t.kind === "session"
-    ? sessionPanel(ctx, t.id)
+  const pending = id !== null && world.views.get(id)?.pendingDetails === true && !source
+  const content = !t ? [] : t.kind === "session"
+    ? pending
+      ? pendingSessionPanel(ctx, t.id, {
+        message: pendingSessionError ?? "Analyzing this candidate session\u2026",
+        ...(pendingSessionError && { retry: () => requestPendingSession(t.id) }),
+      })
+      : world.views.get(t.id)?.pendingDetails
+      ? detailedCandidatePanel(ctx, t.id)
+      : sessionPanel(ctx, t.id)
     : t.kind === "turn"
-    ? turnPanel(ctx, t.id, t.index)
+    ? pending
+      ? pendingSessionPanel(ctx, t.id, {
+        message: pendingSessionError ?? "Analyzing this candidate session\u2026",
+        ...(pendingSessionError && { retry: () => requestPendingSession(t.id) }),
+      })
+      : turnPanel(ctx, t.id, t.index)
     : edgePanel(ctx, t.id)
   panel.replaceChildren(...content)
   panel.hidden = content.length === 0
@@ -752,6 +915,8 @@ function say(f: Focus): void {
     ? `Turn ${row.view.turn.index + 1} of ${s.title || s.id}: ${row.view.turn.prompt || "no prompt"}`
     : row?.kind === "more"
     ? `${f.card.expanded ? `Show the first ${f.card.previewTurns} turns` : `${row.hidden} more turns`}, press Enter`
+    : f.card.view.pendingDetails
+    ? `Candidate session ${s.title || s.id}, ${s.provider}, analyzing session details`
     : `${s.role} session ${s.title || s.id}, ${s.provider}, ${s.turns.length} turns`
 }
 
@@ -969,6 +1134,9 @@ compactLayout.addEventListener("change", () => {
 
 rebuild()
 fit(false)
+if (preview && !refreshPeriod) focusLatestCandidate()
 cancelAnimationFrame(raf)
 frame(performance.now())
 document.body.dataset["ready"] = performance.now().toFixed(0)
+if (preview) void load(refreshPeriod ?? period, true)
+else document.body.dataset["complete"] = "1"

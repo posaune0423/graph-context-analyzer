@@ -22,7 +22,9 @@ export function isAccountId(value: string): value is AccountId {
   )
 }
 
-export function accountOf(session: Session): Account {
+type AccountOwner = Pick<Session, "provider" | "account">
+
+export function accountOf(session: AccountOwner): Account {
   const id = `${session.provider}:default` as const
   return session.account ?? { id, label: id }
 }
@@ -32,10 +34,14 @@ export function forProvider(selection: ReadonlySet<AccountId>, provider: Provide
 }
 
 /** Restrict each provider named in the selection to its selected accounts. */
+export function accountFilter(selection: ReadonlySet<AccountId>): (session: AccountOwner) => boolean {
+  const scopes = new Set([...selection].map((id) => id.split(":", 1)[0]))
+  return (session) => !scopes.has(session.provider) || selection.has(accountOf(session).id)
+}
+
 export function byAccount(graph: Graph, selection: ReadonlySet<AccountId>): Graph {
   if (!selection.size) return graph
-  const scopes = new Set([...selection].map((id) => id.split(":", 1)[0]))
-  const sessions = graph.sessions.filter((s) => !scopes.has(s.provider) || selection.has(accountOf(s).id))
+  const sessions = graph.sessions.filter(accountFilter(selection))
   const ids = new Set(sessions.map((s) => s.id))
   return { ...graph, sessions, edges: graph.edges.filter((e) => ids.has(e.from) && ids.has(e.to)) }
 }

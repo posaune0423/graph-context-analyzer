@@ -35,7 +35,7 @@ package fetches versioned board assets when it renders the board.
   transcript text. Use `--out <file.html>` to override the default location
   under `~/.cache/graph-context-analyzer/` and `--json <file.json>` for an
   additional graph export.
-- Both commands default to the last 24 hours. Set `--from <time>` and
+- Both commands default to the last 7 days. Set `--from <time>` and
   `--to <time>` for explicit bounds, or use `--last <N>m|h|d` for a duration
   ending at `--to` or now. A date without a time uses local time and includes
   the whole day when passed to `--to`. Use `--open` to launch the result in

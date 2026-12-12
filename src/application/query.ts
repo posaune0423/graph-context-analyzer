@@ -25,7 +25,7 @@ export function parseTime(value: string, end: boolean): Date {
   return d
 }
 
-/** The range the flags ask for; the last 24 hours when none is given. Throws on a bad or empty range. */
+/** The range the flags ask for; the last 7 days when none is given. Throws on a bad or empty range. */
 export function range(args: { from?: string | null; to?: string | null; last?: string | null }): Period {
   const to = args.to ? parseTime(args.to, true) : new Date()
   let from: Date
@@ -34,7 +34,7 @@ export function range(args: { from?: string | null; to?: string | null; last?: s
     if (!m) throw new Error(`--last takes a number and m, h or d: ${args.last}`)
     from = new Date(to.getTime() - Number(m[1]) * { m: 60_000, h: 3_600_000, d: 86_400_000 }[m[2] as "m" | "h" | "d"])
   } else {
-    from = args.from ? parseTime(args.from, false) : new Date(to.getTime() - 86_400_000)
+    from = args.from ? parseTime(args.from, false) : new Date(to.getTime() - (args.to ? 1 : 7) * 86_400_000)
   }
   if (Number.isNaN(from.getTime())) throw new Error(`--last reaches before any representable time: ${args.last}`)
   if (from >= to) throw new Error("--from must be before --to")

@@ -126,6 +126,16 @@ test("card previews keep all turns accessible after expanding and collapsing", (
   }
 })
 
+test("candidate cards stay distinct from measured sessions until their details arrive", () => {
+  const candidate = session("candidate", [turn(0, 0)], { pendingDetails: true, turns: [], base: [] })
+  const view = viewSession(candidate)
+  expect(view.pendingDetails).toBe(true)
+  expect(view.turns).toHaveLength(0)
+  const card = buildWorld(graph([candidate]), 1).cards.get(candidate.id)
+  assert(card)
+  expect(card.rows).toEqual([])
+})
+
 describe("card peak", () => {
   test("shows the window of the turn that peaked, not of the first measured turn", () => {
     const s = session("a", [

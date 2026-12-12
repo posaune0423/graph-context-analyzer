@@ -203,22 +203,45 @@ export class Orca {
   }
 
   /** Dispatches and mail in the range, with both ends resolved where Orca knows them. */
-  edges(from: Date, to: Date): RawEdge[] {
+  edges(from: Date, to: Date, headersOnly = false): RawEdge[] {
     const db = this.orchestration
     if (!db) return []
-    const resolve = this.resolver()
     const range = [from.toISOString(), to.toISOString()] as const
+    // The coarse text range can use a created_at index. The exact comparison also handles timezone offsets.
+    const within = (column: string) => {
+      const indexed = headersOnly ? `${column} >= date(?1, '-1 day') and ${column} < date(?2, '+2 days') and ` : ""
+      return `${indexed}julianday(${column}) between julianday(?1) and julianday(?2)`
+    }
     const out: RawEdge[] = []
     const dispatches = db
       .prepare(
         `select d.id, d.creator_orca_session_id, d.creator_dispatch_id, d.assignee_orca_session_id, d.assignee_handle,
-                d.created_at, r.coordinator_orca_session_id, t.task_title, t.display_name, t.spec
+                d.created_at, r.coordinator_orca_session_id, t.task_title, t.display_name${
+          headersOnly ? "" : ", t.spec"
+        }
          from dispatch_contexts d
          left join runs r on r.id = d.run_id
          left join tasks t on t.id = d.task_id
-         where julianday(d.created_at) between julianday(?1) and julianday(?2)`,
+         where ${within("d.created_at")}`,
       )
       .all(range[0], range[1])
+    const mail = db
+      .prepare(
+        `select id, from_handle, to_handle, type, subject${headersOnly ? "" : ", body"}, created_at from messages
+         where type not in ('heartbeat', 'dispatch') and ${within("created_at")}`,
+      )
+      .all(range[0], range[1])
+    const resolve = this.resolver(
+      headersOnly
+        ? [
+          ...dispatches.flatMap((d) => [
+            ...(d["creator_dispatch_id"] ? [`dispatch:${d["creator_dispatch_id"]}`] : []),
+            ...(d["assignee_handle"] ? [String(d["assignee_handle"])] : []),
+          ]),
+          ...mail.flatMap((m) => [requiredText(m, "from_handle"), requiredText(m, "to_handle")]),
+        ]
+        : undefined,
+    )
     for (const d of dispatches) {
       const parent = d["creator_dispatch_id"] ? resolve(`dispatch:${d["creator_dispatch_id"]}`) : null
       const assignee = textValue(d["assignee_handle"])
@@ -232,12 +255,6 @@ export class Orca {
         body: textValue(d["spec"]) ?? "",
       })
     }
-    const mail = db
-      .prepare(
-        `select id, from_handle, to_handle, type, subject, body, created_at from messages
-         where type not in ('heartbeat', 'dispatch') and julianday(created_at) between julianday(?1) and julianday(?2)`,
-      )
-      .all(range[0], range[1])
     for (const m of mail) {
       out.push({
         id: requiredText(m, "id"),
@@ -253,16 +270,25 @@ export class Orca {
   }
 
   /** Map an Orca mail address to a session id ("orca:items" for the items mailbox). */
-  resolver(): (handle: string) => string | null {
+  resolver(onlyHandles?: string[]): (handle: string) => string | null {
     const db = this.orchestration
     const byDispatch = new Map<string, string>()
     const byHandle = new Map<string, string>()
     const byRun = new Map<string, string>()
+    const handles = onlyHandles ? [...new Set(onlyHandles.map((handle) => handle.trim().toLowerCase()))] : undefined
+    const dispatchIds = handles?.filter((h) => h.startsWith("dispatch:")).map((h) => h.slice(9))
+    const runIds = handles?.filter((h) => h.startsWith("run:")).map((h) => h.slice(4))
     if (db) {
       for (
         const d of db
-          .prepare("select id, assignee_handle, assignee_orca_session_id from dispatch_contexts order by created_at")
-          .all()
+          .prepare(`select id, assignee_handle, assignee_orca_session_id from dispatch_contexts
+            ${
+            handles
+              ? "where id in (select value from json_each(?1)) or lower(assignee_handle) in (select value from json_each(?2))"
+              : ""
+          }
+            order by created_at`)
+          .all(...(handles ? [JSON.stringify(dispatchIds), JSON.stringify(handles)] : []))
       ) {
         const session = textValue(d["assignee_orca_session_id"])
         if (!session) continue
@@ -276,9 +302,9 @@ export class Orca {
            select d.creator_orca_session_id from dispatch_contexts d
            where d.run_id = r.id and d.creator_orca_session_id is not null
            group by d.creator_orca_session_id order by count(*) desc limit 1)) as coordinator
-         from runs r`,
+         from runs r ${runIds ? "where r.id in (select value from json_each(?1))" : ""}`,
       )
-      for (const r of runs.all()) {
+      for (const r of runs.all(...(runIds ? [JSON.stringify(runIds)] : []))) {
         const coordinator = textValue(r["coordinator"])
         if (coordinator) byRun.set(requiredText(r, "id"), coordinator)
       }

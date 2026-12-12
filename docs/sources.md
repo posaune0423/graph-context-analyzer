@@ -22,6 +22,10 @@ The CLI wires local sources in `src/adapters/local-history.ts`. Claude Code and 
 
 `assembleGraph` clips sessions to the requested period, carries earlier context into the first visible turn, resolves resumed session IDs and connects turn endpoints. Graph version 1 stores the agent's provider, account, role and model directly on the session node.
 
+On first launch the local server reads session metadata, available title indexes, and known relationship headers. Opening a candidate session reads its transcript while the full period loads. Candidates whose turns fall outside the selected period disappear when the full graph arrives.
+
+On POSIX systems, `gta serve` stores parsed transcripts and the latest board under `$XDG_CACHE_HOME/graph-context-analyzer` (default `~/.cache/graph-context-analyzer`). These owner-only files can contain conversation text. Changed source files are parsed again. Remove the `transcripts-v1` and `board-v1` subdirectories to clear the history caches. If a cache is unavailable, the server reads the original sources.
+
 The static export embeds all referenced text. In live mode, `src/board/data.ts` fetches a fresh graph for each period and requests text by content hash. Its `maxBlobs` option bounds the browser's retained bodies (default 128). Its `prefetchConcurrency` option controls how many requests can be active before speculative reads wait (default 4). The HTTP handler in `src/server/handler.ts` accepts a graph loader and its own `blobCapacity` in characters (default 400 million). The server retains the latest graph's bodies even when they exceed that budget. Concurrent misses for one period share a refill.
 
 ## Context decomposition

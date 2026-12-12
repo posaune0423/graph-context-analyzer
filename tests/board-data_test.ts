@@ -33,6 +33,67 @@ Deno.test("live graphs reload the requested range and keep the last graph on fai
   assertEquals(Object.fromEntries(q), { ...range, blobs: "0", account: "" })
 })
 
+Deno.test("pending session details use the requested range without replacing the board graph", async () => {
+  const urls: string[] = []
+  const data = new BoardData(JSON.stringify({ range, sessions: [{ id: "preview" }] }), {
+    request: (url) => {
+      urls.push(url)
+      return Promise.resolve(Response.json({ sessions: [], range }))
+    },
+  })
+  const shown = data.graph
+  const id = "claude:/tmp/a?b&c"
+  const details = await data.loadSession(id, range, new AbortController().signal)
+  assertEquals(details.sessions, [])
+  assertEquals(data.graph, shown)
+  const [url] = urls
+  assertExists(url)
+  const parsed = new URL(url, "http://localhost/")
+  assertEquals(parsed.pathname, "/session.json")
+  assertEquals(Object.fromEntries(parsed.searchParams), { id, ...range })
+})
+
+Deno.test("warm board blob reads use the refresh range until refresh succeeds", async () => {
+  const nextRange = { ...range, to: "2026-01-03T00:00:00Z" }
+  const pending = Promise.withResolvers<Response>()
+  const urls: string[] = []
+  const data = new BoardData(JSON.stringify({ range }), {
+    initialBlobRange: nextRange,
+    request: (url) => {
+      urls.push(url)
+      return url.startsWith("graph.json") ? pending.promise : Promise.resolve(new Response("synthetic blob"))
+    },
+  })
+  const refreshing = data.loadRange(nextRange, new AbortController().signal)
+  assertEquals(await data.blob("warm"), "synthetic blob")
+  const blobUrl = urls.find((url) => url.startsWith("blob/"))
+  assertExists(blobUrl)
+  assertEquals(Object.fromEntries(new URL(blobUrl, "http://localhost/").searchParams), nextRange)
+  pending.resolve(Response.json({ sessions: [], range: nextRange }))
+  await refreshing
+  assertEquals(await data.blob("after"), "synthetic blob")
+  const refreshedBlobUrl = urls.find((url) => url.startsWith("blob/after"))
+  assertExists(refreshedBlobUrl)
+  assertEquals(Object.fromEntries(new URL(refreshedBlobUrl, "http://localhost/").searchParams), nextRange)
+})
+
+Deno.test("a saved board reads a missing blob from its original range when the refresh fails", async () => {
+  const rolling = { ...range, from: "2026-01-01T00:10:00Z" }
+  const miss = Promise.withResolvers<Response>()
+  const data = new BoardData(JSON.stringify({ range }), {
+    initialBlobRange: rolling,
+    request: (url) => {
+      if (url.startsWith("graph.json")) return Promise.resolve(Response.json({}, { status: 503 }))
+      const from = new URL(url, "http://localhost").searchParams.get("from")
+      return from === range.from ? Promise.resolve(new Response("earlier turn")) : miss.promise
+    },
+  })
+  const text = data.blob("earlier")
+  await assertRejects(() => data.loadRange(rolling, new AbortController().signal), Error, "503")
+  miss.resolve(new Response(null, { status: 404 }))
+  assertEquals(await text, "earlier turn")
+})
+
 Deno.test("prefetch and open share a request, cache by recency, and retry misses and failures", async () => {
   const urls: string[] = []
   const statuses = [200, 200, 200, 404, 500, 200]
