@@ -1,7 +1,7 @@
 // One frame of the board on a canvas: dots, the edges in view, then the cards in view, with the detail the
 // scale can show. Everything is drawn in batches by color or font, so the cost follows what is on screen.
 import type { Session } from "../lib/contract.ts"
-import { BAR, type Card, CARD_W, HEAD_H, type Level, levelOf, RADIUS, ROW_H, ROWS_Y, TOP } from "./cards.ts"
+import { BAR, type Card, CARD_W, HEAD_H, type Level, RADIUS, ROW_H, ROWS_Y, TOP } from "./cards.ts"
 import { crosses, type EdgeView, visiblePart } from "./edges.ts"
 import { type Box, overlaps } from "./grid.ts"
 import { logoSrc } from "./logos.ts"
@@ -81,6 +81,7 @@ const F = {
   l2: font("400", 9.5, MONO),
   role: font("400", 8.5, MONO),
   small: font("400", 9, MONO),
+  compactPrompt: font("400", 13, SANS),
 }
 
 // Smaller than these on screen (CSS px), text is left out (titles become a grey bar) and pictures too.
@@ -255,16 +256,26 @@ function headFar(c: Card, images: Record<string, string>): Item[] {
   return out
 }
 
-/** A turn row's text at mid (number, time, peak) or near (also the prompt, its sender and the tools). */
-function rowItems(t: TurnView, level: Level, sessions: Map<string, Session>, images: Record<string, string>): Item[] {
+/** At intermediate zoom, narrow screens give the prompt most of the row. */
+function rowItems(
+  t: TurnView,
+  level: Exclude<Level, "far">,
+  sessions: Map<string, Session>,
+  images: Record<string, string>,
+): Item[] {
   const cy = ROW_H / 2
+  const meta = level === "compact" ? F.small : F.mono
   const out: Item[] = [
-    text(11, cy, `T${t.turn.index + 1}`, F.mono, C.ink3),
-    text(44, cy, fmtClock(t.turn.startedAt), F.mono, C.ink3),
+    text(11, cy, `T${t.turn.index + 1}`, meta, C.ink3),
+    text(44, cy, fmtClock(t.turn.startedAt), meta, C.ink3),
   ]
   const pk = fmtEst(t.peak, t.measured)
-  if (level === "mid") {
-    out.push({ ...text(CARD_W - 11, cy, pk, F.mono, C.ink2), right: true })
+  if (level !== "near") {
+    if (level === "compact") {
+      const [p, pw] = fit(F.compactPrompt, promptExcerpt(t), BAR.compact.x - 83 - 7)
+      out.push(text(83, cy, p, F.compactPrompt, C.ink, pw))
+    }
+    out.push({ ...text(CARD_W - 11, cy, pk, meta, C.ink2), right: true })
     return out
   }
   let x = 83
@@ -280,8 +291,7 @@ function rowItems(t: TurnView, level: Level, sessions: Map<string, Session>, ima
     out.push(text(x + 4 + (pic ? 14 : 0), cy, l, F.small, C.purple, w))
     x += boxW + 5
   }
-  const prompt = (t.turn.prompt || "(no prompt)").replace(/\s+/g, " ")
-  const [p, pw] = fit(F.mono, prompt, exEnd - x)
+  const [p, pw] = fit(F.mono, promptExcerpt(t), exEnd - x)
   if (p) out.push(text(x, cy, p, F.mono, C.ink, pw))
   out.push({ ...text(434, cy, pk, F.mono, C.ink2), right: true })
   // Up to three tool chips; the column cuts the last one off at its edge, as overflow: hidden did.
@@ -311,7 +321,12 @@ function rowItems(t: TurnView, level: Level, sessions: Map<string, Session>, ima
 }
 
 const heads = { far: new WeakMap<Card, Item[]>(), near: new WeakMap<Card, Item[]>() }
-const rowCache = { mid: new WeakMap<TurnView, Item[]>(), near: new WeakMap<TurnView, Item[]>() }
+const promptExcerpt = (t: TurnView) => (t.turn.prompt || "(no prompt)").replace(/\s+/g, " ")
+const rowCache = {
+  mid: new WeakMap<TurnView, Item[]>(),
+  compact: new WeakMap<TurnView, Item[]>(),
+  near: new WeakMap<TurnView, Item[]>(),
+}
 
 /**
  * Draws item lists in two passes over a layer: every box first, batched by color, then text and pictures.
@@ -672,12 +687,11 @@ function drawCards(ctx: CanvasRenderingContext2D, s: Scene, cards: Card[], vis: 
   }
 }
 
-/** Draw the frame for the scene; returns the level it was drawn at. */
-export function draw(ctx: CanvasRenderingContext2D, s: Scene): Level {
+/** Draw the frame at the chosen level of detail. */
+export function draw(ctx: CanvasRenderingContext2D, s: Scene, level: Level) {
   onImage = s.onImage
   const { view, dpr, world } = s
   const { k } = view
-  const level = levelOf(k)
   ctx.setTransform(1, 0, 0, 1, 0, 0)
   ctx.fillStyle = C.bg
   ctx.fillRect(0, 0, s.w * dpr, s.h * dpr)
@@ -729,5 +743,4 @@ export function draw(ctx: CanvasRenderingContext2D, s: Scene): Level {
     ctx.strokeStyle = C.focus
     ctx.stroke()
   }
-  return level
 }

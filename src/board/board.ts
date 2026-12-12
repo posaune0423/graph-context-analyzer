@@ -233,7 +233,8 @@ function frame(now: number) {
     canvas.width = Math.round(w * dpr)
     canvas.height = Math.round(hgt * dpr)
   }
-  const level = draw(ctx, scene(w, hgt, dpr))
+  const level = levelOf(view.k, compactLayout.matches)
+  draw(ctx, scene(w, hgt, dpr), level)
   // The level is on the element for tests and styles; it changes in the frame the scale crosses a threshold.
   if (level !== drawn) canvas.dataset.level = drawn = level
   const p = `${Math.round(view.k * 100)}%`
@@ -870,7 +871,7 @@ document.addEventListener("pointermove", (e) => {
   const row = hit?.kind === "card" && hit.row !== null ? hit.card.rows[hit.row] : null
   if (hit?.kind !== "card" || row?.kind !== "turn") return hideTip()
   const t = hit.card.view.turns[row.pos]
-  const g = BAR[levelOf(view.k)]
+  const g = BAR[levelOf(view.k, compactLayout.matches)]
   const x = toWorld(e.clientX, e.clientY).x - hit.card.x - g.x
   if (x < 0 || x > g.w) return hideTip()
   barTip(e, t, x / ((t.total / hit.card.view.maxTotal) * g.w))

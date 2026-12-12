@@ -506,6 +506,9 @@ body.panel-open #hud {
   :root {
     --detail-height: min(40%, 340px);
   }
+  #hud {
+    font-size: 10px;
+  }
   #panel {
     top: auto;
     left: 0;
@@ -532,6 +535,7 @@ body.panel-open #hud {
     height: 44px;
   }
   #panel .p-head h2 {
+    font-size: 14px;
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
