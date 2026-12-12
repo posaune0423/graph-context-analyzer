@@ -1,6 +1,7 @@
 // The detail panel for a selected session, turn or edge. Built on demand. Blob text is in the graph of a
 // static board; a live board's graph leaves it out, and the panel fetches each body from the server by key.
 import type { ContextPart, Edge, Graph, PartItem, Session } from "../lib/contract.ts"
+import type { BoardData } from "./data.ts"
 import { h } from "./dom.ts"
 import { avatar, identity, providerMark, providerName } from "./logos.ts"
 import { edgeStyle } from "./edges.ts"
@@ -28,7 +29,7 @@ export const bars = new WeakMap<Element, BarData>()
 
 export type PanelCtx = {
   graph: Graph
-  live: boolean // blobs not in the graph can be fetched
+  data: Pick<BoardData, "blob">
   index: Index
   views: Map<string, SessionView>
   edges: Map<string, Edge>
@@ -90,73 +91,7 @@ const swatch = (color: string) => {
   return el
 }
 
-// Blob bodies fetched by key. What the reader opens starts at once; prefetches wait in one queue, a few at a
-// time, so an open never sits behind a long list. null is a body the server does not have; a failed request
-// is dropped, so it can retry.
-type Fetch = { promise: Promise<string | null>; start: () => void }
-const fetches = new Map<string, Fetch>()
-
-/** The period the loaded graph covers: the server collects it again when a blob fell out of its cache. */
-let blobRange = ""
-export function blobsFrom(range: { from: string; to: string }) {
-  blobRange = `?from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}`
-}
-let queue: string[] = []
-let active = 0
-const PREFETCHING = 4
-
-function fetchOf(key: string): Fetch {
-  const known = fetches.get(key)
-  if (known) return known
-  let started = false
-  let settle: (p: Promise<string | null>) => void = () => {}
-  const promise = new Promise<string | null>((resolve) => (settle = resolve))
-  const f: Fetch = {
-    promise,
-    start: () => {
-      if (started) return
-      started = true
-      active++
-      const req = fetch(`blob/${encodeURIComponent(key)}${blobRange}`).then((res) => {
-        if (res.status === 404) return null
-        if (!res.ok) throw new Error(`HTTP ${res.status}`)
-        return res.text()
-      })
-      req
-        // Only text is kept: a miss or an error is asked again next time the part opens.
-        .then((text) => text === null && fetches.delete(key))
-        .catch(() => fetches.delete(key))
-        .finally(() => {
-          active--
-          pump()
-        })
-      settle(req)
-    },
-  }
-  fetches.set(key, f)
-  return f
-}
-
-function pump() {
-  while (active < PREFETCHING && queue.length) fetchOf(queue.shift() as string).start()
-}
-
-function fetchBlob(key: string): Promise<string | null> {
-  const f = fetchOf(key)
-  f.start()
-  return f.promise
-}
-
-/**
- * Queue the bodies a target's panel shows, so they are there when it opens or a part expands: the parts'
- * own text, and with deep (a selection, not a hover) every item inside them. A newer call replaces the queue.
- */
-export function prefetch(graph: Graph, target: Target, deep: boolean) {
-  queue = blobKeys(graph, target, deep).filter((key) => !Object.hasOwn(graph.blobs, key) && !fetches.has(key))
-  pump()
-}
-
-function blobKeys(graph: Graph, t: Target, deep: boolean): string[] {
+export function blobKeys(graph: Graph, t: Target, deep: boolean): string[] {
   const ofParts = (parts: ContextPart[]) => [
     ...parts.map((p) => p.blob),
     ...(deep ? parts.flatMap((p) => (p.items ?? []).map((it) => it.blob)) : []),
@@ -171,10 +106,11 @@ function blobKeys(graph: Graph, t: Target, deep: boolean): string[] {
 }
 
 function blobText(ctx: PanelCtx, key: string | null): HTMLElement {
-  if (key !== null && Object.hasOwn(ctx.graph.blobs, key)) return h("pre", "blob", ctx.graph.blobs[key])
-  if (key === null || !ctx.live) return h("pre", "blob missing", "(not captured)")
+  const body = ctx.data.blob(key)
+  if (typeof body === "string") return h("pre", "blob", body)
+  if (body === null) return h("pre", "blob missing", "(not captured)")
   const pre = h("pre", "blob loading", "loading…")
-  fetchBlob(key).then(
+  body.then(
     (text) => {
       pre.className = text === null ? "blob missing" : "blob"
       pre.textContent = text ?? "(not captured)"

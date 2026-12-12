@@ -4,17 +4,11 @@ import os from "node:os"
 import path from "node:path"
 import process from "node:process"
 import { parseArgs } from "node:util"
-import {
-  accountSelection,
-  openBrowser,
-  range,
-  RANGE_OPTIONS,
-  SOURCE_OPTIONS,
-  SOURCE_USAGE,
-  sources,
-} from "../lib/cli.ts"
+import { accountSelection, range } from "../application/query.ts"
+import { openBrowser, RANGE_OPTIONS, SOURCE_OPTIONS, SOURCE_USAGE, sources } from "../lib/cli.ts"
 import type { AccountId } from "../lib/contract.ts"
-import { accountExport, collect } from "../lib/graph.ts"
+import { accountExport } from "../application/export.ts"
+import { collect } from "../adapters/local-history.ts"
 import { renderBoard } from "../lib/render.ts"
 
 const USAGE =

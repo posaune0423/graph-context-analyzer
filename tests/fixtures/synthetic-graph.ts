@@ -1,6 +1,7 @@
 import { Buffer } from "node:buffer"
 import type { ContextPart, Edge, EdgeKind, Graph, Provider, Role, Session, Usage } from "../../src/lib/contract.ts"
-import { BlobStore, cut, item, LIMITS, part, toolResultPart } from "../../src/lib/parts.ts"
+import { BlobStore, item, part, toolResultPart } from "../../src/lib/parts.ts"
+import { cut, LIMITS } from "../../src/lib/text.ts"
 
 /** A stand-in bot picture: a plain circle, so the fixture carries no Orca artwork. */
 const DEMO_PICTURE = `data:image/svg+xml;base64,${

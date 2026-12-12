@@ -1,0 +1,117 @@
+import { assertEquals, assertRejects } from "@std/assert"
+import { BoardData } from "../src/board/data.ts"
+
+const range = { from: "2026-01-01T00:00:00Z", to: "2026-01-02T00:00:00Z" }
+
+Deno.test("embedded graphs supply defaults and resolve blobs synchronously", () => {
+  const data = new BoardData(JSON.stringify({ range, blobs: { b: "synthetic" } }))
+  assertEquals(data.graph.edges, [])
+  assertEquals(data.blob("b"), "synthetic")
+  assertEquals(data.blob("missing"), null)
+})
+
+Deno.test("live graphs reload the requested range and keep the last graph on failure", async () => {
+  const urls: string[] = []
+  const data = new BoardData("{}", {
+    request: (url) => {
+      urls.push(url)
+      return Promise.resolve(
+        Response.json(urls.length === 2 ? {} : { sessions: [], range, generatedAt: String(urls.length) }),
+      )
+    },
+  })
+  const signal = new AbortController().signal
+  await data.loadRange(range, signal)
+  assertEquals(data.graph.generatedAt, "1")
+  await assertRejects(() => data.loadRange(range, signal), Error, "no graph")
+  assertEquals(data.graph.generatedAt, "1")
+  await data.loadRange(range, signal)
+  assertEquals(data.graph.generatedAt, "3")
+  const q = new URL(urls[0], "http://localhost/").searchParams
+  assertEquals(Object.fromEntries(q), { ...range, blobs: "0", account: "" })
+})
+
+Deno.test("prefetch and open share a request, cache by recency, and retry misses and failures", async () => {
+  const urls: string[] = []
+  const statuses = [200, 200, 200, 404, 500, 200]
+  const data = new BoardData(JSON.stringify({ range }), {
+    maxBlobs: 2,
+    request: (url) => {
+      urls.push(url)
+      return Promise.resolve(new Response(url, { status: statuses.shift() }))
+    },
+  })
+  data.prefetch(["a"])
+  await data.blob("a")
+  await data.blob("b")
+  await data.blob("a")
+  await data.blob("c")
+  assertEquals(await data.blob("b"), null)
+  await assertRejects(async () => await data.blob("b"), Error, "500")
+  await data.blob("b")
+  assertEquals(urls.map((u) => u.split("?")[0]), ["blob/a", "blob/b", "blob/c", "blob/b", "blob/b", "blob/b"])
+  assertEquals(Object.fromEntries(new URL(urls[0], "http://localhost/").searchParams), range)
+})
+
+Deno.test("a superseded range response cannot replace the displayed graph", async () => {
+  const pending = Promise.withResolvers<Response>()
+  const ctrl = new AbortController()
+  const data = new BoardData("{}", {
+    request: (_url, options) =>
+      options?.signal === ctrl.signal
+        ? pending.promise
+        : Promise.resolve(Response.json({ sessions: [], generatedAt: "latest" })),
+  })
+  const old = data.loadRange(range, ctrl.signal)
+  ctrl.abort()
+  await data.loadRange(range, new AbortController().signal)
+  pending.resolve(Response.json({ sessions: [], generatedAt: "stale" }))
+  await assertRejects(() => old, DOMException)
+  assertEquals(data.graph.generatedAt, "latest")
+})
+
+Deno.test("changing ranges drops queued prefetches and retries an in-flight blob in the new range", async () => {
+  const nextRange = { ...range, to: "2026-02-02T00:00:00Z" }
+  const previous = Promise.withResolvers<Response>()
+  const seen: string[] = []
+  const data = new BoardData(JSON.stringify({ range }), {
+    request: (url) => {
+      if (url.startsWith("graph.json")) return Promise.resolve(Response.json({ sessions: [], range: nextRange }))
+      const { pathname, searchParams } = new URL(url, "http://localhost/")
+      seen.push(pathname)
+      if (searchParams.get("to") === nextRange.to) return Promise.resolve(new Response("captured"))
+      return previous.promise.then((res) => res.clone())
+    },
+  })
+  data.prefetch(["a", "b", "c", "d", "queued"])
+  const old = data.blob("a")
+  await data.loadRange(nextRange, new AbortController().signal)
+  assertEquals(await data.blob("a"), "captured")
+  previous.resolve(new Response(null, { status: 404 }))
+  assertEquals(await old, null)
+  assertEquals(data.blob("a"), "captured")
+  assertEquals(seen, ["/blob/a", "/blob/b", "/blob/c", "/blob/d", "/blob/a"])
+})
+
+Deno.test("a new period respects the prefetch budget while an earlier request drains", async () => {
+  const old = Promise.withResolvers<Response>()
+  const started: string[] = []
+  const data = new BoardData(JSON.stringify({ range }), {
+    prefetchConcurrency: 1,
+    request: (url) => {
+      if (url.startsWith("graph.json")) return Promise.resolve(Response.json({ sessions: [], range }))
+      const path = url.split("?")[0]
+      started.push(path)
+      return path === "blob/old" ? old.promise : Promise.resolve(new Response("new text"))
+    },
+  })
+  data.prefetch(["old"])
+  const draining = data.blob("old")
+  await data.loadRange(range, new AbortController().signal)
+  data.prefetch(["new"])
+  assertEquals(started, ["blob/old"])
+  old.resolve(new Response("old text"))
+  await draining
+  assertEquals(started, ["blob/old", "blob/new"])
+  assertEquals(await data.blob("new"), "new text")
+})

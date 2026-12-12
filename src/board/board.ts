@@ -2,9 +2,10 @@
 // and select change a little state and ask for a frame; each frame draws what is in view at the detail the
 // scale allows. A period or filter change rebuilds the world.
 import { byAccount, forProvider, isAccountId } from "../lib/account-filter.ts"
-import type { AccountId, Graph, Provider } from "../lib/contract.ts"
+import type { AccountId, Provider } from "../lib/contract.ts"
 import { type Day, endOf, startOf } from "./calendar.ts"
 import { BAR, type Card, CARD_W, HEAD_Y, type Level, levelOf, ROW_H, ROWS_Y, setExpanded } from "./cards.ts"
+import { BoardData } from "./data.ts"
 import { byId, h } from "./dom.ts"
 import { draw, type Scene } from "./draw.ts"
 import { edgeStyle } from "./edges.ts"
@@ -23,10 +24,9 @@ import { fmtEst, GROUPS, turnKey } from "./model.ts"
 import {
   type BarData,
   bars,
-  blobsFrom,
+  blobKeys,
   edgePanel,
   type PanelCtx,
-  prefetch,
   sessionPanel,
   type Target,
   turnPanel,
@@ -38,20 +38,6 @@ const MAX_K = 3
 const HUD_H = 44
 const ANIM_MS = 200
 const PREFETCH_MS = 150 // hovering this long fetches what the panel would show
-
-function parseGraph(raw: Partial<Graph> | null): Graph {
-  const now = new Date().toISOString()
-  return {
-    version: 1,
-    range: raw?.range ?? { from: now, to: now },
-    generatedAt: raw?.generatedAt ?? "",
-    sessions: raw?.sessions ?? [],
-    edges: raw?.edges ?? [],
-    blobs: raw?.blobs ?? {},
-    images: raw?.images ?? {},
-    warnings: raw?.warnings ?? [],
-  }
-}
 
 const data = byId("graph-data")
 /** Served by `gta serve`: a period change fetches graph.json and blob text loads per item. A static file holds both. */
@@ -71,10 +57,11 @@ const announce = byId("announce")
 const ctx = canvas.getContext("2d", { alpha: false }) as CanvasRenderingContext2D
 
 // Filter state: the loaded graph is cut to the period, providers and accounts.
-let loaded = parseGraph(JSON.parse(data.textContent || "{}") as Partial<Graph>)
-blobsFrom(loaded.range)
+const client = new BoardData(data.textContent ?? "", {
+  request: live ? (url, options) => fetch(url, options) : undefined,
+})
 data.textContent = "" // the parsed graph is the copy that counts
-let period: Period = loaded.range
+let period: Period = client.graph.range
 const hidden = new Set<Provider>()
 let counts: [Provider, number][] = []
 let accountGroups = new Map<Provider, AccountCount[]>()
@@ -94,7 +81,7 @@ function renderHud() {
     shown: world.graph,
     views: world.views.values(),
     period,
-    limits: live ? null : loaded.range,
+    limits: live ? null : client.graph.range,
     providers: counts,
     hidden,
     accountGroups,
@@ -106,7 +93,7 @@ function renderHud() {
 
 /** Build the world from the filters; the view stays where it is. */
 function rebuild() {
-  const inPeriod = byPeriod(loaded, period)
+  const inPeriod = byPeriod(client.graph, period)
   counts = providerCounts(inPeriod)
   accountGroups = accountCounts(inPeriod)
   hideTip()
@@ -124,7 +111,7 @@ function pickDays(a: Day, b: Day) {
   const to = endOf(b).getTime()
   if (live) return void load({ from: new Date(from).toISOString(), to: new Date(to).toISOString() })
   // Days at either end of the collected range keep its exact bound, so picking all of it filters nothing.
-  const { range } = loaded
+  const { range } = client.graph
   period = {
     from: from > Date.parse(range.from) ? new Date(from).toISOString() : range.from,
     to: to < Date.parse(range.to) ? new Date(to).toISOString() : range.to,
@@ -141,15 +128,9 @@ async function load(p: Period) {
   loadError = null
   renderHud()
   try {
-    const q = `from=${encodeURIComponent(p.from)}&to=${encodeURIComponent(p.to)}`
-    const res = await fetch(`graph.json?${q}&blobs=0&account=`, { signal: ctrl.signal })
-    const body = (await res.json().catch(() => null)) as (Partial<Graph> & { error?: string }) | null
-    if (!res.ok) throw new Error(body?.error ?? `HTTP ${res.status}`)
-    // A body that did not read as a graph keeps the old board up and reports, rather than showing nothing.
-    if (!Array.isArray(body?.sessions)) throw new Error("the server sent no graph")
-    loaded = parseGraph(body)
-    blobsFrom(loaded.range)
-    period = loaded.range
+    const graph = await client.loadRange(p, ctrl.signal)
+    if (ctrl.signal.aborted) return
+    period = graph.range
     saveQuery(period)
     loading = null
     rebuild()
@@ -394,7 +375,7 @@ function select(t: Target | null) {
       if (e) light(e)
     }
     lit = { cards: litCards, edges: litEdges }
-    if (live) prefetch(world.graph, t, true)
+    if (live) client.prefetch(blobKeys(world.graph, t, true))
   }
   renderPanel()
   requestDraw()
@@ -404,7 +385,7 @@ function renderPanel() {
   const t = selected
   const ctx: PanelCtx = {
     graph: world.graph,
-    live,
+    data: client,
     index: world.index,
     views: world.views,
     edges: world.edgesById,
@@ -781,7 +762,7 @@ function setHover(hit: Hit | null) {
     : ""
   clearTimeout(prefetchTimer)
   const t = targetOf(hit)
-  if (live && t) prefetchTimer = setTimeout(() => prefetch(world.graph, t, false), PREFETCH_MS)
+  if (live && t) prefetchTimer = setTimeout(() => client.prefetch(blobKeys(world.graph, t, false)), PREFETCH_MS)
   requestDraw()
 }
 
