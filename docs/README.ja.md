@@ -50,20 +50,20 @@ npx @posaune0423/gta@latest
 
 次のうち、普段使っているコマンドを 1 つ選んでください。npm、Bun、pnpm 経由では Node.js 24 以降、JSR 経由では Deno 2.9 以降を使います。
 
-| ツール | コマンド |
-| --- | --- |
-| npm | `npx @posaune0423/gta@latest` |
-| Bun | `bunx @posaune0423/gta@latest` |
-| pnpm | `pnpm dlx @posaune0423/gta@latest` |
+| ツール     | コマンド                           |
+| ---------- | ---------------------------------- |
+| npm        | `npx @posaune0423/gta@latest`      |
+| Bun        | `bunx @posaune0423/gta@latest`     |
+| pnpm       | `pnpm dlx @posaune0423/gta@latest` |
 | Deno (JSR) | `deno run -A jsr:@posaune0423/gta` |
 
 ### `gta` コマンドをインストールする
 
 以降は `gta` と入力するだけで起動できます。次のどちらかを選んでください。
 
-| ツール | コマンド |
-| --- | --- |
-| npm | `npm install -g @posaune0423/gta` |
+| ツール     | コマンド                                         |
+| ---------- | ------------------------------------------------ |
+| npm        | `npm install -g @posaune0423/gta`                |
 | Deno (JSR) | `deno install -g -A -n gta jsr:@posaune0423/gta` |
 
 JSR 版はボードの描画時に、そのバージョンに対応するファイルを取得します。公開直後のバージョンは、

@@ -51,20 +51,20 @@ edges.
 
 Choose one command. The npm, Bun, and pnpm runners use Node.js 24 or later. The JSR command uses Deno 2.9 or later.
 
-| Runner | Command |
-| --- | --- |
-| npm | `npx @posaune0423/gta@latest` |
-| Bun | `bunx @posaune0423/gta@latest` |
-| pnpm | `pnpm dlx @posaune0423/gta@latest` |
+| Runner     | Command                            |
+| ---------- | ---------------------------------- |
+| npm        | `npx @posaune0423/gta@latest`      |
+| Bun        | `bunx @posaune0423/gta@latest`     |
+| pnpm       | `pnpm dlx @posaune0423/gta@latest` |
 | Deno (JSR) | `deno run -A jsr:@posaune0423/gta` |
 
 ### Install the `gta` command
 
 To run `gta` directly, choose one installer:
 
-| Installer | Command |
-| --- | --- |
-| npm | `npm install -g @posaune0423/gta` |
+| Installer  | Command                                          |
+| ---------- | ------------------------------------------------ |
+| npm        | `npm install -g @posaune0423/gta`                |
 | Deno (JSR) | `deno install -g -A -n gta jsr:@posaune0423/gta` |
 
 The JSR build fetches versioned assets when rendering the board. Deno's

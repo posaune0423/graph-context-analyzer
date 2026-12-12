@@ -1,27 +1,46 @@
+## ELI5
+
+<!-- 何を変えたか、初めて読む人にも分かる言葉で書く。 -->
+
+## What Changed
+
+<!-- 利用者や呼び出し元から見た変更前後と、変更を支える仕組みを書く。 -->
+
 ## Why
 
-<!-- Who has the problem, and what does this change solve? -->
+<!-- 解決する問題と、この方法を選んだ理由を書く。 -->
 
-## What changed
+## Linked Issue
 
-<!-- Describe what changes for users or callers and how it works. -->
+<!-- 関連する Issue をリンクする。なければ N/A と理由を書く。 -->
 
-## Scope
+## Visual Proof
 
-<!-- Link the related issue and explain the scope where needed. -->
-
-## Blast Radius
-
-<!-- Describe affected workflows or environments, any performance impact, and how to revert the change. -->
-
-## Verification
-
-<!-- List the commands you ran, their results, and what you checked by hand. -->
-<!-- For visual or interaction changes, attach before and after images or videos side by side. Use synthetic data from tests/fixtures/. Delete the table when it does not apply. -->
-<!-- Keep real conversations, logs, board output, and screenshots of real data out of the PR. -->
+<!-- 見た目や操作が変わる場合は、変更前後の画像か動画を横並びで確認できるようにする。サンプルデータを使い、添付は PR に直接アップロードする。対象外なら表を N/A と理由に置き換える。 -->
 
 | Before | After |
 | ------ | ----- |
 |        |       |
 
-- [ ] The repository checks passed.
+## Testing
+
+<!-- 実行したコマンド、確認できた挙動、結果を書く。手動確認は再現できる手順を添える。 -->
+
+## Performance
+
+<!-- 性能への影響と確認方法を書く。影響がない場合は理由を書く。 -->
+
+## Risk
+
+**Level:** <!-- Low、Medium、High のいずれか。 -->
+<!-- 何が壊れうるか、誰が影響を受けるか、どう戻すかを書く。 -->
+
+## Notes
+
+<!-- 生成物、upstream との対応、Orca の実際のスキーマに影響するときは、検証した範囲を書く。 -->
+
+## Checklist
+
+- [ ] 変更内容、理由、戻し方を書いた。
+- [ ] 変更前後の証跡を添付したか、対象外の理由を書いた。
+- [ ] 該当する検証（`deno task fmt --check`、`deno task lint`、`deno task check`、`deno task test`。生成元を変更した場合は `deno task check` の前に `deno task build`）を実施したか、CI で確認する項目を書いた。

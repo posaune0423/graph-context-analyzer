@@ -679,16 +679,20 @@ function drawCards(
   }
 }
 
+export function drawBackground(ctx: CanvasRenderingContext2D, s: Scene): void {
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.fillStyle = C.bg
+  ctx.fillRect(0, 0, s.w * s.dpr, s.h * s.dpr)
+  dots(ctx, s)
+}
+
 /** Draw the frame for the scene; returns the level it was drawn at. */
 export function draw(ctx: CanvasRenderingContext2D, s: Scene): Level {
   onImage = s.onImage
   const { view, dpr, world } = s
   const { k } = view
   const level = levelOf(k)
-  ctx.setTransform(1, 0, 0, 1, 0, 0)
-  ctx.fillStyle = C.bg
-  ctx.fillRect(0, 0, s.w * dpr, s.h * dpr)
-  dots(ctx, s)
+  drawBackground(ctx, s)
 
   // The world rectangle on screen, with a margin for strokes that reach past their boxes.
   const m = 4 / k
