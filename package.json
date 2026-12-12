@@ -1,8 +1,20 @@
 {
   "name": "graph-context-analyzer",
   "version": "0.1.0",
-  "description": "Draw every local agent conversation in a time range as one zoomable board of sessions, turns, context and the messages between them.",
+  "description": "Explore local coding agent conversations, context, and handoffs on a zoomable board.",
   "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/posaune0423/graph-context-analyzer.git"
+  },
+  "keywords": [
+    "ai-agents",
+    "cli",
+    "context-window",
+    "transcripts",
+    "visualization"
+  ],
   "type": "module",
   "bin": {
     "gta": "src/cli.ts",
