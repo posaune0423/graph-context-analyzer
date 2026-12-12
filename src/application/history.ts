@@ -29,27 +29,6 @@ export interface RawSession extends Pick<Session, "provider" | "model" | "cwd" |
   finishedAt?: string | null
 }
 
-/** A native transcript is indexed cheaply. Reading it parses its turns only when needed. */
-export interface NativeTranscript {
-  account: Account
-  modifiedSince(since: number): boolean
-  read(): RawSession | null
-}
-
-export interface ChildTranscript {
-  parentNativeId: string
-  toolUseId?: string
-  description?: string
-  account: Account
-  raw: RawSession
-}
-
-export interface NativeHistory {
-  provider: Provider
-  transcripts: ReadonlyMap<string, NativeTranscript>
-  children(): Iterable<ChildTranscript>
-}
-
 /** Sources either identify a parent's tool call or provide child lifecycle timestamps. */
 export type ParentLink =
   | { kind: "tool"; parentNativeId: string; toolUseId?: string; description?: string }

@@ -1,5 +1,6 @@
 import { accountSelection, range } from "../application/query.ts"
-import type { AccountId } from "../lib/contract.ts"
+import { isAccountId } from "../lib/account-filter.ts"
+import type { AccountId, Graph } from "../lib/contract.ts"
 import { accountExport } from "../application/export.ts"
 import { renderBoard } from "../lib/render.ts"
 import type { GraphLoader, Period } from "../application/history.ts"
@@ -10,6 +11,7 @@ interface BoardHandlerOptions {
   defaultPeriod: () => Period
   accounts: Set<AccountId>
   load: GraphLoader
+  preview?: (period: Period, accounts: ReadonlySet<AccountId>) => Promise<Graph>
   blobCapacity?: number
 }
 
@@ -59,12 +61,16 @@ export function createBoardHandler(options: BoardHandlerOptions): (req: Request)
       return Response.json({ error: (err as Error).message }, { status: 400 })
     }
     try {
-      const graph = await options.load(period)
       if (url.pathname === "/graph.json") {
+        const graph = await options.load(period)
         const selected = accountExport(graph, selection)
         return Response.json(url.searchParams.get("blobs") === "0" ? cache.keep(selected) : selected)
       }
-      return new Response(await renderBoard(cache.keep(graph), { live: true, accounts }), {
+      const initialAccounts = url.searchParams.has("account")
+        ? new Set(url.searchParams.getAll("account").filter(isAccountId))
+        : accounts
+      const graph = options.preview ? await options.preview(period, initialAccounts) : await options.load(period)
+      return new Response(await renderBoard(cache.keep(graph), { live: true, preview: !!options.preview, accounts }), {
         headers: { "content-type": "text/html; charset=utf-8" },
       })
     } catch (err) {

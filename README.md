@@ -98,7 +98,7 @@ npx @posaune0423/gta@latest build --last 2d --out board.html --json graph.json
 ```
 
 - `gta` runs the same loopback-only server as `gta serve`. Use `--open` to launch your browser and `--port` to choose a
-  port.
+  port. The first view shows up to three sessions while the full range loads. You can open their turns immediately.
 - `gta serve` and `gta build` accept `--last` with minutes (`m`), hours (`h`), or days (`d`), or a range set with
   `--from` and `--to`. Dates use local time. A date passed to `--to` includes that entire day.
 - `gta build` exports one range as standalone HTML. Use `--out` to choose the HTML path and `--json` for an additional

@@ -846,6 +846,21 @@ describe("gta serve", () => {
     expect(early.sessions.map((s) => s.id)).toEqual([ID.coord])
   })
 
+  test("the live page starts with a few real sessions from the requested period", async () => {
+    const query = `from=${FROM.toISOString()}&to=${TO.toISOString()}`
+    const html = await (await fetch(`${base}?${query}`)).text()
+    const json = /<script[^>]+id="graph-data"[^>]*>([\s\S]*?)<\/script>/.exec(html)?.[1]
+    assert(json)
+    const preview: Graph = JSON.parse(json)
+    expect(preview.sessions).toHaveLength(3)
+    expect(preview.sessions.map((s) => s.id)).toContain(ID.coord)
+    expect(byId(ID.coord, preview).account).toEqual(byId(ID.coord).account)
+    expect(byId(ID.coord, preview).turns.map((t) => t.index)).toEqual([1, 2])
+    const full: Graph = await (await fetch(`${base}graph.json?${query}`)).json()
+    expect(full.sessions.length).toBeGreaterThan(preview.sessions.length)
+    expect(byId("claude-sub:orphan1", full).turns).toHaveLength(1)
+  })
+
   test("serves the board marked live, and rejects a range it cannot read", async () => {
     const html = await (await fetch(`${base}?from=${FROM.toISOString()}&to=${TO.toISOString()}`)).text()
     expect(html).toContain('id="graph-data" data-live="1"')
@@ -955,6 +970,96 @@ describe("review fixes", () => {
     } finally {
       orca.close()
     }
+  })
+
+  test("preview fills its limit from eligible accounts even when other accounts are newer", async () => {
+    const homes = ["selected", "other"].map((name) => path.join(root, "preview-accounts", name, "projects"))
+    const at = "2026-12-11T10:30:00Z"
+    homes.forEach((projects, i) => {
+      for (let n = 0; n < (i ? 6 : 1); n++) {
+        const id = i ? `newer-${n}` : "selected"
+        const file = path.join(projects, "project", `${id}.jsonl`)
+        jsonl(file, [claudeUser(at, id, { sessionId: id })])
+        const updated = new Date(i ? TO : at)
+        Deno.utimeSync(file, updated, updated)
+      }
+    })
+    const options = {
+      from: FROM,
+      to: TO,
+      orcaDir: path.join(root, "absent"),
+      botsDir: path.join(root, "absent"),
+      orcaAssets: null,
+      claudeRoots: homes,
+      codexRoots: [],
+    }
+    const full = await collect(options)
+    const selected = byId("claude:selected", full)
+    assert(selected.account)
+    const preview = await collect({ ...options, previewLimit: 1, previewAccounts: new Set([selected.account.id]) })
+    expect(preview.sessions).toEqual([selected])
+  })
+
+  test("a newer journal alias retains the complete graph's canonical session ID in preview", async () => {
+    const orcaDir = path.join(root, "preview-alias")
+    writeOrca(orcaDir, path.join(root, "absent"))
+    const db = new DatabaseSync(path.join(orcaDir, "agent-session-domain.db"))
+    try {
+      db.prepare("insert into agent_session_records values (?, ?)").run(
+        "resumed",
+        record("resumed", "antigravity", { nativeId: "agy-native" }, {
+          createdAt: FROM.getTime(),
+          updatedAt: TO.getTime(),
+        }),
+      )
+      db.exec(`insert into journal_items (session_id, epoch, item_id, kind, message_role, sequence, payload_json)
+        select 'resumed', epoch, item_id, kind, message_role, sequence, payload_json from journal_items`)
+    } finally {
+      db.close()
+    }
+    const options = {
+      from: FROM,
+      to: TO,
+      orcaDir,
+      botsDir: path.join(root, "absent"),
+      orcaAssets: null,
+      claudeRoots: [],
+      codexRoots: [],
+    }
+    const full = await collect(options)
+    const preview = await collect({ ...options, previewLimit: 1 })
+    expect(preview.sessions.map((session) => session.id)).toEqual([byId(ID.agy, full).id])
+  })
+
+  test("native-only preview prefers recent in-period transcripts and verifies actual turns", async () => {
+    const projects = path.join(root, "preview-projects")
+    const add = (id: string, timestamp: string, modified: string) => {
+      const file = path.join(projects, "sample", `${id}.jsonl`)
+      jsonl(file, [claudeUser(timestamp, id, { sessionId: id })])
+      const time = new Date(modified)
+      Deno.utimeSync(file, time, time)
+    }
+    add("fresh", "2026-12-11T11:10:00Z", "2026-12-11T11:10:00Z")
+    add("older", "2026-12-11T10:10:00Z", "2026-12-11T10:10:00Z")
+    add("touched", "2026-12-09T09:00:00Z", "2026-12-11T11:50:00Z")
+    add("future", "2026-12-12T11:00:00Z", "2026-12-12T11:00:00Z")
+    add("large", "2026-12-11T11:55:00Z", "2026-12-11T11:55:00Z")
+    const large = path.join(projects, "sample", "large.jsonl")
+    await Deno.truncate(large, 8 * 1024 * 1024)
+    const modified = new Date("2026-12-11T11:55:00Z")
+    await Deno.utime(large, modified, modified)
+    const preview = await collect({
+      from: FROM,
+      to: TO,
+      previewLimit: 1,
+      orcaDir: path.join(root, "absent"),
+      botsDir: path.join(root, "absent"),
+      orcaAssets: null,
+      claudeRoots: [projects],
+      codexRoots: [],
+    })
+    expect(preview.sessions.map((s) => s.id)).toEqual(["claude:fresh"])
+    expect(preview.sessions[0]?.turns[0]?.prompt).toBe("fresh")
   })
 
   test("an unreadable Orca store leaves the native transcripts and a warning", async () => {

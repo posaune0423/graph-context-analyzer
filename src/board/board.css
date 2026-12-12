@@ -139,6 +139,15 @@ body.dragging * {
 body.panel-open #hud {
   max-width: calc(100vw - var(--panel-w) - 24px);
 }
+#preview-status {
+  color: var(--ink2);
+  white-space: normal;
+}
+#preview-retry {
+  pointer-events: auto;
+  font: inherit;
+  cursor: pointer;
+}
 #hud b {
   color: var(--ink);
   font-weight: 600;

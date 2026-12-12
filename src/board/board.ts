@@ -60,6 +60,12 @@ const client = new BoardData(data.textContent ?? "", {
   ...(live ? { request: (url: string, options?: RequestInit) => fetch(url, options) } : {}),
 })
 data.textContent = "" // the parsed graph is the copy that counts
+let preview = live && data.dataset["preview"] === "1"
+const previewStatus = byId("preview-status")
+const previewMessage = byId("preview-message")
+const previewRetry = byId<HTMLButtonElement>("preview-retry")
+let requestedPeriod: Period = client.graph.range
+previewRetry.addEventListener("click", () => void load(requestedPeriod))
 let period: Period = client.graph.range
 const hidden = new Set<Provider>()
 let counts: [Provider, number][] = []
@@ -89,6 +95,15 @@ setHudOpen(!compactLayout.matches)
 hudToggle.addEventListener("click", () => setHudOpen(hudControls.hidden === true))
 
 function renderHud(): void {
+  previewStatus.hidden = !preview
+  if (preview) {
+    previewMessage.textContent = loadError
+      ? "Could not load the full range."
+      : client.graph.sessions.length
+      ? "Preview \u00b7 loading full range\u2026"
+      : "Loading full range\u2026"
+    previewRetry.hidden = !loadError
+  }
   hud.render({
     shown: world.graph,
     views: world.views.values(),
@@ -137,7 +152,9 @@ function pickDays(a: Day, b: Day): void {
 }
 
 /** Live mode: collect the period on the server, without blob text. The old board stays until the new graph arrives. */
-async function load(p: Period): Promise<void> {
+async function load(p: Period, initial = false): Promise<void> {
+  requestedPeriod = p
+  const startView = { ...view }
   loading?.abort()
   const ctrl = new AbortController()
   loading = ctrl
@@ -147,10 +164,29 @@ async function load(p: Period): Promise<void> {
     const graph = await client.loadRange(p, ctrl.signal)
     if (ctrl.signal.aborted) return
     period = graph.range
-    saveQuery(period)
+    if (!initial) saveQuery(period)
     loading = null
+    preview = false
+    const keepView = initial && (selected || view.x !== startView.x || view.y !== startView.y || view.k !== startView.k)
+    // Keep the same session under the reader when the full layout moves its card.
+    const c = center()
+    const anchor = keepView
+      ? (selected && world.cards.get(selected.id)) ||
+        [...world.cards.values()].sort((a, b) =>
+          Math.hypot(view.x + a.x * view.k - c.x, view.y + a.y * view.k - c.y) -
+          Math.hypot(view.x + b.x * view.k - c.x, view.y + b.y * view.k - c.y)
+        )[0]
+      : undefined
     rebuild()
-    fit(false)
+    const replacement = anchor && world.cards.get(anchor.view.s.id)
+    if (anchor && replacement) {
+      anim = null
+      view.x += (anchor.x - replacement.x) * view.k
+      view.y += (anchor.y - replacement.y) * view.k
+      if (pinch) startPinch()
+      requestDraw()
+    } else fit(false)
+    document.body.dataset["complete"] = "1"
   } catch (e) {
     if (ctrl.signal.aborted) return
     loading = null
@@ -972,3 +1008,5 @@ fit(false)
 cancelAnimationFrame(raf)
 frame(performance.now())
 document.body.dataset["ready"] = performance.now().toFixed(0)
+if (preview) void load(period, true)
+else document.body.dataset["complete"] = "1"

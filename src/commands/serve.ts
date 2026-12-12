@@ -52,6 +52,7 @@ export async function serve(argv: string[]): Promise<void> {
     port: () => port,
     defaultPeriod: () => range(args),
     accounts,
+    preview: (period, previewAccounts) => collect({ ...period, ...roots, previewLimit: 3, previewAccounts }),
     load: (period) => collect({ ...period, ...roots }),
   })
   try {

@@ -1,28 +1,33 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import path from "node:path"
-import type { ChildTranscript, NativeHistory, NativeTranscript, RawSession } from "../application/history.ts"
+import type { Account } from "../lib/contract.ts"
 import { type accountLabels, canonicalPath } from "../lib/accounts.ts"
-import { parseClaude } from "./claude.ts"
 import { record, textValue } from "./transcript.ts"
-import { parseCodex, ROLLOUT_ID } from "./codex.ts"
-import type { BlobStore } from "../lib/parts.ts"
+import { ROLLOUT_ID } from "./codex.ts"
+import type { ParseJob } from "./parallel-reader.ts"
 
 interface HistoryOptions {
   roots: string[]
   recordedHomes: ReadonlyMap<string, Set<string>>
   accountFor: ReturnType<typeof accountLabels>
-  store: BlobStore
   warnings: string[]
-  since: number
 }
 
 type Candidate = { file: string; homes: ReadonlySet<string> }
 
-function mtime(file: string): number {
+export function mtime(file: string): number {
   try {
     return statSync(file).mtimeMs
   } catch {
     return 0
+  }
+}
+
+export function fileSize(file: string): number {
+  try {
+    return statSync(file).size
+  } catch {
+    return Infinity
   }
 }
 
@@ -32,15 +37,6 @@ function list(dir: string, warnings: string[], recursive = false): string[] {
   } catch (err) {
     warnings.push(`${dir}: ${err instanceof Error ? err.message : String(err)}`)
     return []
-  }
-}
-
-function read(file: string, parse: typeof parseClaude, store: BlobStore, warnings: string[]): RawSession | null {
-  try {
-    return parse(file, readFileSync(file, "utf8"), store)
-  } catch (err) {
-    warnings.push(`${file}: ${err instanceof Error ? err.message : String(err)}`)
-    return null
   }
 }
 
@@ -61,12 +57,14 @@ function* codexFiles(root: string, warnings: string[]): Generator<[string, strin
   }
 }
 
-function transcripts(
+export interface NativeTranscript extends ParseJob {
+  account: Account
+}
+
+export function transcripts(
   provider: "claude" | "codex",
-  discover: typeof claudeFiles,
-  parse: typeof parseClaude,
-  { roots, recordedHomes, accountFor, store, warnings }: HistoryOptions,
-): Map<string, NativeTranscript & { file: string }> {
+  { roots, recordedHomes, accountFor, warnings }: HistoryOptions,
+): Map<string, NativeTranscript> {
   const homesByRoot = new Map<string, Set<string>>()
   for (const dir of roots.filter(existsSync)) {
     const root = canonicalPath(dir)
@@ -75,6 +73,7 @@ function transcripts(
     homes.add(canonicalPath(home))
     homesByRoot.set(root, homes)
   }
+  const discover = provider === "claude" ? claudeFiles : codexFiles
   const candidates = new Map<string, Candidate[]>()
   for (const [root, homes] of homesByRoot) {
     for (const [id, file] of discover(root, warnings)) {
@@ -83,7 +82,7 @@ function transcripts(
       candidates.set(id, files)
     }
   }
-  const found = new Map<string, NativeTranscript & { file: string }>()
+  const found = new Map<string, NativeTranscript>()
   for (const [id, files] of candidates) {
     const homes = recordedHomes.get(`${provider}:${id}`) ?? new Set(files.flatMap((f) => [...f.homes]))
     const home = homes.size === 1 ? homes.values().next().value ?? null : null
@@ -94,57 +93,44 @@ function transcripts(
     found.set(id, {
       file,
       account: accountFor(provider, home, homes.size > 1),
-      modifiedSince: (since: number) => mtime(file) >= since,
-      read: () => read(file, parse, store, warnings),
+      provider,
     })
   }
   return found
 }
 
-export function claudeHistory(options: HistoryOptions): NativeHistory {
-  const { store, warnings, since } = options
-  const files = transcripts("claude", claudeFiles, parseClaude, options)
-  return {
-    provider: "claude",
-    transcripts: files,
-    *children(): Iterable<ChildTranscript> {
-      // A child can run inside the range even when its parent has no turn there.
-      for (const [parentNativeId, parent] of files) {
-        const dir = path.join(parent.file.slice(0, -".jsonl".length), "subagents")
-        if (!existsSync(dir)) continue
-        for (const name of list(dir, warnings)) {
-          if (!/^agent-.+\.jsonl$/.test(name)) continue
-          const file = path.join(dir, name)
-          if (mtime(file) < since) continue
-          const raw = read(file, parseClaude, store, warnings)
-          if (!raw) continue
-          let meta: Record<string, unknown> = {}
-          try {
-            meta = record(JSON.parse(readFileSync(file.replace(/\.jsonl$/, ".meta.json"), "utf8")))
-          } catch {
-            /* older Claude Code wrote no meta file */
-          }
-          const description = textValue(meta["description"])
-          const toolUseId = textValue(meta["toolUseId"])
-          raw.title = description ?? raw.title
-          raw.subtitle = textValue(meta["agentType"]) ?? null
-          yield {
-            parentNativeId,
-            ...(toolUseId === undefined ? {} : { toolUseId }),
-            ...(description === undefined ? {} : { description }),
-            account: parent.account,
-            raw,
-          }
-        }
-      }
-    },
+interface ChildFile extends NativeTranscript {
+  parentNativeId: string
+}
+
+/** A child can run inside the range even when its parent has no turn there. */
+export function* claudeChildren(files: Map<string, NativeTranscript>, since: number): Generator<ChildFile | string> {
+  for (const [parentNativeId, parent] of files) {
+    const dir = path.join(parent.file.slice(0, -".jsonl".length), "subagents")
+    if (!existsSync(dir)) continue
+    const warnings: string[] = []
+    const names = list(dir, warnings)
+    yield* warnings
+    for (const name of names) {
+      if (!/^agent-.+\.jsonl$/.test(name)) continue
+      const file = path.join(dir, name)
+      if (mtime(file) >= since) yield { file, provider: "claude", parentNativeId, account: parent.account }
+    }
   }
 }
 
-export function codexHistory(options: HistoryOptions): NativeHistory {
+export function childMetadata(file: string): { description?: string; toolUseId?: string; subtitle: string | null } {
+  let meta: Record<string, unknown> = {}
+  try {
+    meta = record(JSON.parse(readFileSync(file.replace(/\.jsonl$/, ".meta.json"), "utf8")))
+  } catch {
+    /* older Claude Code wrote no meta file */
+  }
+  const description = textValue(meta["description"])
+  const toolUseId = textValue(meta["toolUseId"])
   return {
-    provider: "codex",
-    transcripts: transcripts("codex", codexFiles, parseCodex, options),
-    children: () => [],
+    ...(description === undefined ? {} : { description }),
+    ...(toolUseId === undefined ? {} : { toolUseId }),
+    subtitle: textValue(meta["agentType"]) ?? null,
   }
 }

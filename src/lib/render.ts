@@ -42,7 +42,11 @@ const boardAssets: Plugin = {
 /** Bundle board.ts and inline it, board.css and the graph into index.html so the file opens on its own. */
 export async function renderBoard(
   graph: Graph,
-  { live = false, accounts = [] }: { live?: boolean; accounts?: Iterable<AccountId> } = {},
+  { live = false, preview = false, accounts = [] }: {
+    live?: boolean
+    preview?: boolean
+    accounts?: Iterable<AccountId>
+  } = {},
 ): Promise<string> {
   const html = (await readAsset(new URL("index.html", BOARD_DIR))).toString("utf8")
   for (const tag of [CSS_TAG, JS_TAG]) {
@@ -67,7 +71,9 @@ export async function renderBoard(
   // "<" escaped as < keeps transcript text from closing the script element.
   const json = JSON.stringify(graph).replaceAll("<", "\\u003c")
   const accountIds = encodeURIComponent([...accounts].join(" "))
-  const mode = `${live ? ' data-live="1"' : ""}${accountIds ? ` data-accounts="${accountIds}"` : ""}`
+  const mode = `${live ? ' data-live="1"' : ""}${preview ? ' data-preview="1"' : ""}${
+    accountIds ? ` data-accounts="${accountIds}"` : ""
+  }`
   // Function replacers: the inlined text may contain "$&" and similar patterns.
   return (
     html
