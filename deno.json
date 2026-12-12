@@ -1,0 +1,39 @@
+{
+  "version": "0.1.0",
+  "tasks": {
+    "gta": "deno run -A src/cli.ts",
+    "test": "deno test -A",
+    "check": "deno fmt --check && deno lint && deno check src/cli.ts src/board/board.ts && deno task test"
+  },
+  "imports": {
+    "@std/expect": "jsr:@std/expect@^1.0.0",
+    "@std/testing/bdd": "jsr:@std/testing@^1.0.0/bdd",
+    "esbuild": "npm:esbuild@0.28.2"
+  },
+  "compilerOptions": {
+    "lib": [
+      "deno.window",
+      "dom",
+      "dom.iterable"
+    ],
+    "noUnusedLocals": true
+  },
+  "fmt": {
+    "include": [
+      ".github/workflows",
+      "deno.json",
+      "src",
+      "tests"
+    ],
+    "exclude": ["src/board/index.html", "src/board/logos"],
+    "semiColons": false,
+    "lineWidth": 120
+  },
+  "lint": {
+    "rules": {
+      "tags": [
+        "recommended"
+      ]
+    }
+  }
+}

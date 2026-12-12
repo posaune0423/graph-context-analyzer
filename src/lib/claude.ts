@@ -1,6 +1,7 @@
+// deno-lint-ignore-file no-explicit-any
 // Claude Code transcripts: <config>/projects/<cwd-slug>/<session>.jsonl and <session>/subagents/agent-<id>.jsonl.
 import path from "node:path"
-import type { ContextPart, PartKind } from "./contract"
+import type { ContextPart, PartKind } from "./contract.ts"
 import {
   BlobStore,
   cut,
@@ -12,7 +13,7 @@ import {
   sectionItems,
   splitPart,
   toolResultPart,
-} from "./parts"
+} from "./parts.ts"
 import {
   parseFromHeader,
   promptPart,
@@ -21,7 +22,7 @@ import {
   type Return,
   type Spawn,
   TurnBuilder,
-} from "./raw"
+} from "./raw.ts"
 
 type Entry = Record<string, any>
 type Block = {
@@ -50,8 +51,7 @@ const REMINDER = /<system-reminder>([\s\S]*?)<\/system-reminder>/g
 
 export function summarizeInput(name: string, input: any): string {
   if (!input || typeof input !== "object") return name
-  const pick =
-    input.command ??
+  const pick = input.command ??
     input.cmd ??
     input.file_path ??
     input.path ??
@@ -60,13 +60,13 @@ export function summarizeInput(name: string, input: any): string {
     input.description ??
     input.url ??
     input.query
-  const detail = typeof pick === "string" ? pick : Object.values(input).find(v => typeof v === "string")
+  const detail = typeof pick === "string" ? pick : Object.values(input).find((v) => typeof v === "string")
   return detail ? `${name} · ${cut(String(detail), 80)}` : name
 }
 
 export function blockText(content: unknown): string {
   if (typeof content === "string") return content
-  if (Array.isArray(content)) return content.map(b => (typeof b === "string" ? b : (b?.text ?? ""))).join("\n")
+  if (Array.isArray(content)) return content.map((b) => (typeof b === "string" ? b : (b?.text ?? ""))).join("\n")
   return ""
 }
 
@@ -91,19 +91,19 @@ function attachmentParts(store: BlobStore, a: Entry): ContextPart[] {
   switch (a.type) {
     case "instructions": {
       const files: Entry[] = a.files ?? []
-      const memory = files.filter(f => f.type === "AutoMem")
-      const rules = files.filter(f => f.type !== "AutoMem")
+      const memory = files.filter((f) => f.type === "AutoMem")
+      const rules = files.filter((f) => f.type !== "AutoMem")
       const label = (f: Entry) => `${f.type ?? "file"} · ${f.path}`
       return [
         rules.length
           ? part(store, "instructions", "instruction files", null, {
-              items: rules.map(f => item(store, label(f), f.content ?? "")),
-            })
+            items: rules.map((f) => item(store, label(f), f.content ?? "")),
+          })
           : null,
         memory.length
-          ? part(store, "memory", "memory", null, { items: memory.map(f => item(store, label(f), f.content ?? "")) })
+          ? part(store, "memory", "memory", null, { items: memory.map((f) => item(store, label(f), f.content ?? "")) })
           : null,
-      ].filter(p => p !== null)
+      ].filter((p) => p !== null)
     }
     case "skill_listing": {
       const text = String(a.content ?? "")
@@ -172,7 +172,7 @@ function snapshotParts(store: BlobStore, s: Entry, have: { system: boolean; tool
         store,
         t.name ?? "tool",
         `${t.description ?? ""}\n\n${JSON.stringify(t.input_schema ?? t.inputSchema ?? {}, null, 1)}`,
-      ),
+      )
     )
     out.push(part(store, "tools", `tools (${items.length})`, null, { items }))
     have.tools = true
@@ -276,40 +276,43 @@ export function parseClaude(file: string, text: string, store: BlobStore): RawSe
 
     if (e.type !== "user" || !e.message) continue
     const content = e.message.content
-    const blocks: Block[] =
-      typeof content === "string" ? [{ type: "text", text: content }] : Array.isArray(content) ? content : []
+    const blocks: Block[] = typeof content === "string"
+      ? [{ type: "text", text: content }]
+      : Array.isArray(content)
+      ? content
+      : []
 
-    if (blocks.some(b => b.type === "tool_result")) {
+    if (blocks.some((b) => b.type === "tool_result")) {
       const t = current(at)
       t.touch(at)
-      for (const b of blocks.filter(b => b.type === "tool_result")) {
+      for (const b of blocks.filter((b) => b.type === "tool_result")) {
         const use = toolUses.get(b.tool_use_id ?? "")
         const out = blockText(b.content)
         if (use?.skill) t.added.push(part(store, "skill", `skill · ${use.skill}`, out, { limit: LIMITS.skill }))
         else t.results.push(item(store, use?.label ?? "tool result", out, { limit: LIMITS.result }))
         const async = e.toolUseResult?.status === "async_launched"
-        if (b.tool_use_id && spawns.some(s => s.toolUseId === b.tool_use_id) && !async) {
+        if (b.tool_use_id && spawns.some((s) => s.toolUseId === b.tool_use_id) && !async) {
           returns.push({ toolUseId: b.tool_use_id, turn: done.length, at })
         }
       }
       continue
     }
 
-    const whole = blocks.map(b => b.text ?? "").join("\n")
+    const whole = blocks.map((b) => b.text ?? "").join("\n")
     if (e.isMeta) {
       const skill = /^Base directory for this skill: (.+)$/m.exec(whole)
-      if (skill)
+      if (skill) {
         current(at).added.push(
           part(store, "skill", `skill · ${path.basename(skill[1].trim())}`, whole, { limit: LIMITS.skill }),
         )
-      else addContext(reminderParts(store, whole), at)
+      } else addContext(reminderParts(store, whole), at)
       continue
     }
     if (e.isCompactSummary) {
       current(at).added.push(part(store, "harness", "compact summary", whole, { limit: LIMITS.base }))
       continue
     }
-    const reminders = [...whole.matchAll(REMINDER)].map(m => m[1].trim())
+    const reminders = [...whole.matchAll(REMINDER)].map((m) => m[1].trim())
     const prompt = whole.replace(REMINDER, "").trim()
     if (/^<local-command-(caveat|stdout|stderr)>/.test(prompt)) {
       current(at).added.push(part(store, "harness", "local command", prompt, { limit: LIMITS.item }))
@@ -319,8 +322,9 @@ export function parseClaude(file: string, text: string, store: BlobStore): RawSe
       const from = parseFromHeader(prompt)
       startTurn(at, prompt, from?.handle ?? null)
       const notice = /<tool-use-id>([^<]+)<\/tool-use-id>/.exec(prompt)
-      if (notice && spawns.some(s => s.toolUseId === notice[1]))
+      if (notice && spawns.some((s) => s.toolUseId === notice[1])) {
         returns.push({ toolUseId: notice[1], turn: done.length, at })
+      }
     }
     for (const r of reminders) addContext(reminderParts(store, r), at)
   }

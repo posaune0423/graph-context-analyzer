@@ -1,13 +1,13 @@
 // One frame of the board on a canvas: dots, the edges in view, then the cards in view, with the detail the
 // scale can show. Everything is drawn in batches by color or font, so the cost follows what is on screen.
-import type { Session } from "../lib/contract"
-import { BAR, type Card, CARD_W, HEAD_H, type Level, levelOf, RADIUS, ROW_H, ROWS_Y, TOP } from "./cards"
-import { crosses, type EdgeView, visiblePart } from "./edges"
-import { type Box, overlaps } from "./grid"
-import { logoSrc } from "./logos"
-import { fmtClock, fmtEst, fmtSpan, fmtTokens, GROUPS, modelFamily, type TurnView } from "./model"
-import { drawSprite, type Sprite, sprite } from "./sprites"
-import { boxOf, type World } from "./world"
+import type { Session } from "../lib/contract.ts"
+import { BAR, type Card, CARD_W, HEAD_H, type Level, levelOf, RADIUS, ROW_H, ROWS_Y, TOP } from "./cards.ts"
+import { crosses, type EdgeView, visiblePart } from "./edges.ts"
+import { type Box, overlaps } from "./grid.ts"
+import { logoSrc } from "./logos.ts"
+import { fmtClock, fmtEst, fmtSpan, fmtTokens, GROUPS, modelFamily, type TurnView } from "./model.ts"
+import { drawSprite, type Sprite, sprite } from "./sprites.ts"
+import { boxOf, type World } from "./world.ts"
 
 export type View = { x: number; y: number; k: number }
 export type RowRef = { card: Card; row: number } // row: index into card.rows
@@ -292,7 +292,7 @@ function rowItems(t: TurnView, level: Level, sessions: Map<string, Session>, ima
     let label = `${tool.name} ${tool.count}`
     let w = measure(F.small, label)
     const cut = cx + w + 10 > end
-    while (cut && label && cx + 5 + w > end) w = measure(F.small, (label = label.slice(0, -1)))
+    while (cut && label && cx + 5 + w > end) w = measure(F.small, label = label.slice(0, -1))
     const bw = cut ? end - cx : w + 10
     out.push({
       t: "box",
@@ -343,15 +343,16 @@ class Painter {
     const rings = new Map<string, Path2D>()
     const ringOf = (color: string) => {
       let p = rings.get(color)
-      if (!p) rings.set(color, (p = new Path2D()))
+      if (!p) rings.set(color, p = new Path2D())
       return p
     }
-    for (const [list, ox, oy] of this.queue)
+    for (const [list, ox, oy] of this.queue) {
       for (const it of list) {
         if (it.t === "box" && it.h * px >= 2) {
           fills.get(it.fill).roundRect(ox + it.x, oy + it.y, it.w, it.h, it.r)
-          if (it.ring && px >= 0.5)
+          if (it.ring && px >= 0.5) {
             ringOf(it.ring).roundRect(ox + it.x + 0.5, oy + it.y + 0.5, it.w - 1, it.h - 1, it.r)
+          }
         } else if (it.t === "img" && it.ring && px >= 0.5 && it.size * k >= MIN_IMAGE) {
           const r = it.size / 2
           const p = ringOf(C.line)
@@ -359,13 +360,14 @@ class Painter {
           p.arc(ox + it.x + r, oy + it.y + r, r + 0.5, 0, Math.PI * 2)
         }
       }
+    }
     fills.fill(ctx)
     ctx.lineWidth = 1
     for (const [color, p] of rings) {
       ctx.strokeStyle = color
       ctx.stroke(p)
     }
-    for (const [list, ox, oy, greek] of this.queue)
+    for (const [list, ox, oy, greek] of this.queue) {
       for (const it of list) {
         if (it.t === "text") {
           if (it.f.px * k < MIN_TEXT) {
@@ -383,6 +385,7 @@ class Painter {
           drawSprite(ctx, it.sp, ox + it.x, oy + it.y, it.size, it.size * px)
         }
       }
+    }
     this.queue = []
     ctx.fillStyle = C.greek
     ctx.fill(this.greek)
@@ -395,7 +398,7 @@ class Fills {
   map = new Map<string, Path2D>()
   get(color: string): Path2D {
     let p = this.map.get(color)
-    if (!p) this.map.set(color, (p = new Path2D()))
+    if (!p) this.map.set(color, p = new Path2D())
     return p
   }
   fill(ctx: CanvasRenderingContext2D) {
@@ -458,12 +461,13 @@ function drawEdges(ctx: CanvasRenderingContext2D, s: Scene, vis: Box, level: Lev
     const bold = v === s.hoverEdge || v === s.selEdge
     const key = `${v.style.color}${v.style.dash.join()}|${dim}|${bold}`
     let g = groups.get(key)
-    if (!g) groups.set(key, (g = { v, dim, bold, line: new Path2D(), head: new Path2D() }))
+    if (!g) groups.set(key, g = { v, dim, bold, line: new Path2D(), head: new Path2D() })
     let q: number[] | null = [X(p[0]), Y(p[1]), X(p[2]), Y(p[3]), X(p[4]), Y(p[5]), X(p[6]), Y(p[7])]
     // A dashed curve much longer than the screen is cut to what shows: dashing costs along its whole length.
     const period = v.style.dash.reduce((a, b) => a + b, 0)
-    if (period && (v.box.x1 - v.box.x0 + v.box.y1 - v.box.y0) * k > 2 * (s.w + s.h))
+    if (period && (v.box.x1 - v.box.x0 + v.box.y1 - v.box.y0) * k > 2 * (s.w + s.h)) {
       q = visiblePart(q, { x0: -20, y0: -20, x1: s.w + 20, y1: s.h + 20 }, period)
+    }
     if (!q) continue
     g.line.moveTo(q[0], q[1])
     g.line.bezierCurveTo(q[2], q[3], q[4], q[5], q[6], q[7])
@@ -483,9 +487,11 @@ function drawEdges(ctx: CanvasRenderingContext2D, s: Scene, vis: Box, level: Lev
   }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
   // Dimmed first, so the lit ones cross over them.
-  for (const g of [...groups.values()].sort(
-    (a, b) => Number(b.dim) - Number(a.dim) || Number(a.bold) - Number(b.bold),
-  )) {
+  for (
+    const g of [...groups.values()].sort(
+      (a, b) => Number(b.dim) - Number(a.dim) || Number(a.bold) - Number(b.bold),
+    )
+  ) {
     const st = g.v.style
     ctx.globalAlpha = g.dim ? 0.08 : far && !lit ? 0.6 : 1
     ctx.lineWidth = g.bold ? Math.max(2, width * 2) : width
@@ -522,7 +528,7 @@ function drawCards(ctx: CanvasRenderingContext2D, s: Scene, cards: Card[], vis: 
       rr(subs, c.x, c.y, CARD_W, c.h, RADIUS)
       rr(subLines, c.x + 0.5, c.y + 0.5, CARD_W - 1, c.h - 1, RADIUS)
       let top = dashed.get(accent(ses))
-      if (!top) dashed.set(accent(ses), (top = new Path2D()))
+      if (!top) dashed.set(accent(ses), top = new Path2D())
       top.moveTo(c.x + RADIUS, c.y + 1)
       top.lineTo(c.x + CARD_W - RADIUS, c.y + 1)
     } else {
@@ -534,8 +540,9 @@ function drawCards(ctx: CanvasRenderingContext2D, s: Scene, cards: Card[], vis: 
   body.fill(ctx)
   caps.fill(ctx)
   const inner = new Path2D()
-  for (const c of cards)
+  for (const c of cards) {
     if (c.view.s.role !== "subagent") rr(inner, c.x + 1, c.y + TOP, CARD_W - 2, c.h - TOP - 1, RADIUS - 1)
+  }
   ctx.fillStyle = C.card
   ctx.fill(inner)
   ctx.fillStyle = C.subagent
@@ -558,10 +565,12 @@ function drawCards(ctx: CanvasRenderingContext2D, s: Scene, cards: Card[], vis: 
 
   // Hovered and selected rows.
   const inLayer = (r: RowRef | null) => r && cards.includes(r.card)
-  for (const [r, color] of [
-    [s.hoverRow, C.hover],
-    [s.selRow, C.selRow],
-  ] as const) {
+  for (
+    const [r, color] of [
+      [s.hoverRow, C.hover],
+      [s.selRow, C.selRow],
+    ] as const
+  ) {
     if (!r || !inLayer(r)) continue
     const y = r.card.y + ROWS_Y + r.row * ROW_H
     ctx.fillStyle = color
@@ -606,9 +615,9 @@ function drawCards(ctx: CanvasRenderingContext2D, s: Scene, cards: Card[], vis: 
         const p = fills.get(GROUPS[seg.group].color)
         const first = n === 0
         const last = n === t.segs.length - 1
-        if (r && (first || last))
+        if (r && (first || last)) {
           p.roundRect(x0 + a, y, w, h, [first ? r : 0, last ? r : 0, last ? r : 0, first ? r : 0])
-        else p.rect(x0 + a, y, w, h)
+        } else p.rect(x0 + a, y, w, h)
       }
     }
   }
@@ -624,7 +633,7 @@ function drawCards(ctx: CanvasRenderingContext2D, s: Scene, cards: Card[], vis: 
     if (c.y + TOP + HEAD_H < vis.y0 || c.y > vis.y1) continue
     const cache = far ? heads.far : heads.near
     let list = cache.get(c)
-    if (!list) cache.set(c, (list = (far ? headFar : headNear)(c, images)))
+    if (!list) cache.set(c, list = (far ? headFar : headNear)(c, images))
     paint.add(list, c.x, c.y, true)
   }
   if (!far) {
@@ -639,15 +648,14 @@ function drawCards(ctx: CanvasRenderingContext2D, s: Scene, cards: Card[], vis: 
         if (row.kind === "turn") {
           const t = c.view.turns[row.pos]
           let list = cache.get(t)
-          if (!list) cache.set(t, (list = rowItems(t, level, sessions, images)))
+          if (!list) cache.set(t, list = rowItems(t, level, sessions, images))
           paint.add(list, c.x, y, false)
         } else {
-          const label =
-            row.kind === "note"
-              ? `${row.n} earlier turn${row.n === 1 ? "" : "s"} before the range`
-              : c.expanded
-                ? "show first 30"
-                : `+${row.hidden} more`
+          const label = row.kind === "note"
+            ? `${row.n} earlier turn${row.n === 1 ? "" : "s"} before the range`
+            : c.expanded
+            ? "show first 30"
+            : `+${row.hidden} more`
           const f = row.kind === "note" ? F.italic : F.mono
           paint.add([text(11, ROW_H / 2, label, f, row.kind === "note" ? C.ink3 : C.focus, 0)], c.x, y, false)
         }

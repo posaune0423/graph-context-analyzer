@@ -1,8 +1,9 @@
-#!/usr/bin/env bun
+#!/usr/bin/env -S deno run -A
 // gta (graph-context-analyzer): draw every local agent conversation in a range as one zoomable board.
-import pkg from "../package.json" with { type: "json" }
-import { build } from "./commands/build"
-import { serve } from "./commands/serve"
+import process from "node:process"
+import pkg from "../deno.json" with { type: "json" }
+import { build } from "./commands/build.ts"
+import { serve } from "./commands/serve.ts"
 
 const USAGE = `gta ${pkg.version}: every local agent conversation in a time range as one zoomable board
 

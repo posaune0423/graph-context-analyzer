@@ -1,6 +1,6 @@
 // What each source parser returns before graph.ts filters by range and resolves ids.
-import type { ContextPart, PartItem, Provider, Usage } from "./contract"
-import { BlobStore, cut, item, LIMITS, part } from "./parts"
+import type { ContextPart, PartItem, Provider, Usage } from "./contract.ts"
+import { BlobStore, cut, item, LIMITS, part } from "./parts.ts"
 
 export type RawTurn = {
   startedAt: string
@@ -93,15 +93,15 @@ export class TurnBuilder {
       tools,
       usage: peak
         ? {
-            requests: calls.length,
-            peak: peak.context,
-            input: peak.input,
-            cacheRead: peak.cacheRead,
-            cacheWrite: peak.cacheWrite,
-            output,
-            window: this.window,
-            after: last ? last.context + last.output : 0,
-          }
+          requests: calls.length,
+          peak: peak.context,
+          input: peak.input,
+          cacheRead: peak.cacheRead,
+          cacheWrite: peak.cacheWrite,
+          output,
+          window: this.window,
+          after: last ? last.context + last.output : 0,
+        }
         : null,
       added,
     }
@@ -145,8 +145,9 @@ export function promptPreview(text: string): string {
 export function promptPart(store: BlobStore, text: string, label?: string): ContextPart {
   const kind = parseFromHeader(text) || text.includes(TASK_MARK) ? "message" : "prompt"
   const task = text.indexOf(TASK_MARK)
-  if (task < 0)
+  if (task < 0) {
     return part(store, kind, label ?? (kind === "message" ? "agent message" : "prompt"), text, { limit: LIMITS.prompt })
+  }
   const items = [
     item(store, "Orca worker preamble", text.slice(0, task), { limit: LIMITS.prompt }),
     item(store, "task", text.slice(task + 1), { limit: LIMITS.prompt }),

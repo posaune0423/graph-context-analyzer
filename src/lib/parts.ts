@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { type ContextPart, estimateTokens, type PartItem, type PartKind } from "./contract"
+import { type ContextPart, estimateTokens, type PartItem, type PartKind } from "./contract.ts"
 
 /** Characters kept per blob, by what the text is. Token counts always use the full text. */
 export const LIMITS = {
@@ -99,13 +99,13 @@ export function listingItems(store: BlobStore, text: string): PartItem[] | undef
     else preamble += `${line}\n`
   }
   if (entries.length < 2) return undefined
-  const items = entries.map(e => item(store, e.label, e.text.trimEnd()))
+  const items = entries.map((e) => item(store, e.label, e.text.trimEnd()))
   // The instructions before the first entry ("Use a matching skill…") are context too.
   return preamble.trim() ? [item(store, "(preamble)", preamble.trimEnd()), ...items] : items
 }
 
 /** How many listed entries a listing part holds, leaving out its preamble. */
-export const entries = (items: PartItem[]) => items.filter(i => i.label !== "(preamble)").length
+export const entries = (items: PartItem[]) => items.filter((i) => i.label !== "(preamble)").length
 
 /** One part per turn for all tool output, with one item per call. */
 export function toolResultPart(results: PartItem[]): ContextPart | null {

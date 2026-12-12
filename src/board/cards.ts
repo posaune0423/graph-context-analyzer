@@ -1,6 +1,6 @@
 // Session cards as geometry: a header and one fixed-height row per turn, so a card's size and every row's
 // position follow from the data. Drawing (draw.ts) and hit testing read the same numbers; nothing is measured.
-import type { SessionView } from "./model"
+import type { SessionView } from "./model.ts"
 
 export const ROWS_SHOWN = 30
 export const CARD_W = 560

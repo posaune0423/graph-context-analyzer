@@ -2,7 +2,11 @@ import { Buffer } from "node:buffer"
 import { BlobStore, cut, item, LIMITS, part, toolResultPart } from "../../src/lib/parts.ts"
 
 /** A stand-in bot picture: a plain circle, so the fixture carries no Orca artwork. */
-const DEMO_PICTURE = `data:image/svg+xml;base64,${Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="8" fill="#8fb8de"/></svg>').toString("base64")}`
+const DEMO_PICTURE = `data:image/svg+xml;base64,${
+  Buffer.from(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="8" fill="#8fb8de"/></svg>',
+  ).toString("base64")
+}`
 const FROM = Date.parse("2026-12-10T00:00:00.000Z")
 const TO = FROM + 24 * 3600_000
 const SEC = 1000
@@ -75,26 +79,98 @@ function prose(key, chars) {
 }
 // prettier-ignore
 const SKILLS = [
-    "playwright-cli", "create-pr", "update-pr", "resolve-review-comments", "code-review", "orca-cli", "orchestration",
-    "orca-computer-use", "dataviz", "natural-japanese", "drawio-architecture", "mermaid-er-diagram", "diagram-contrast",
-    "find-docs", "find-skills", "defuddle", "dotenvx", "cf-cli", "cloudflare", "wrangler", "notion-cli", "obsidian-cli",
-    "obsidian-markdown", "obsidian-bases", "json-canvas", "shadcn", "grilling", "evidence-work", "extract-taste",
-    "init-agent", "browser-account-check", "genmedia-image-artist", "playwright-test", "you-might-not-need-an-effect",
-    "discord-reader", "graph-context", "daily-report", "pr-ui-screenshot", "inspect-spec", "treg",
+  "playwright-cli",
+  "create-pr",
+  "update-pr",
+  "resolve-review-comments",
+  "code-review",
+  "orca-cli",
+  "orchestration",
+  "orca-computer-use",
+  "dataviz",
+  "natural-japanese",
+  "drawio-architecture",
+  "mermaid-er-diagram",
+  "diagram-contrast",
+  "find-docs",
+  "find-skills",
+  "defuddle",
+  "dotenvx",
+  "cf-cli",
+  "cloudflare",
+  "wrangler",
+  "notion-cli",
+  "obsidian-cli",
+  "obsidian-markdown",
+  "obsidian-bases",
+  "json-canvas",
+  "shadcn",
+  "grilling",
+  "evidence-work",
+  "extract-taste",
+  "init-agent",
+  "browser-account-check",
+  "genmedia-image-artist",
+  "playwright-test",
+  "you-might-not-need-an-effect",
+  "discord-reader",
+  "graph-context",
+  "daily-report",
+  "pr-ui-screenshot",
+  "inspect-spec",
+  "treg",
 ]
 // prettier-ignore
 const CLAUDE_TOOLS = [
-    "Bash", "Read", "Edit", "Write", "Glob", "Grep", "Agent", "WebFetch", "WebSearch", "TodoWrite", "NotebookEdit",
-    "Skill", "ToolSearch", "Monitor", "SendMessage", "TaskStop", "LSP", "BashOutput", "KillShell", "EnterWorktree",
-    "ExitWorktree", "mcp__orca__send", "mcp__orca__wait", "mcp__orca__ask", "mcp__playwright__navigate",
-    "mcp__playwright__snapshot", "mcp__playwright__click", "mcp__context7__resolve", "mcp__context7__docs",
-    "mcp__figma__get_design_context",
+  "Bash",
+  "Read",
+  "Edit",
+  "Write",
+  "Glob",
+  "Grep",
+  "Agent",
+  "WebFetch",
+  "WebSearch",
+  "TodoWrite",
+  "NotebookEdit",
+  "Skill",
+  "ToolSearch",
+  "Monitor",
+  "SendMessage",
+  "TaskStop",
+  "LSP",
+  "BashOutput",
+  "KillShell",
+  "EnterWorktree",
+  "ExitWorktree",
+  "mcp__orca__send",
+  "mcp__orca__wait",
+  "mcp__orca__ask",
+  "mcp__playwright__navigate",
+  "mcp__playwright__snapshot",
+  "mcp__playwright__click",
+  "mcp__context7__resolve",
+  "mcp__context7__docs",
+  "mcp__figma__get_design_context",
 ]
 // prettier-ignore
 const CODEX_TOOLS = [
-    "shell", "apply_patch", "update_plan", "view_image", "web_search", "spawn_agent", "send_input", "wait",
-    "close_agent", "list_mcp_resources", "read_mcp_resource", "mcp__orca__send", "mcp__orca__wait",
-    "mcp__playwright__navigate", "mcp__playwright__snapshot", "mcp__context7__docs",
+  "shell",
+  "apply_patch",
+  "update_plan",
+  "view_image",
+  "web_search",
+  "spawn_agent",
+  "send_input",
+  "wait",
+  "close_agent",
+  "list_mcp_resources",
+  "read_mcp_resource",
+  "mcp__orca__send",
+  "mcp__orca__wait",
+  "mcp__playwright__navigate",
+  "mcp__playwright__snapshot",
+  "mcp__context7__docs",
 ]
 const MCP_SERVERS = { orca: 3600, playwright: 1600, context7: 1200, figma: 6000 }
 const REPOS = ["~/src/acme-web", "~/src/payments-api", "~/src/dotagents", "~/src/infra", "~/src/mobile-app"]
@@ -102,16 +178,43 @@ const MODULES = ["auth", "billing", "search", "upload", "notifications", "router
 const FEATURES = ["rate limiting", "retry with backoff", "CSV export", "dark mode", "audit log", "SSO login"]
 // prettier-ignore
 const FILES = [
-    "src/server/index.ts", "src/lib/retry.ts", "src/lib/cache.ts", "src/routes/billing.ts", "src/routes/auth.ts",
-    "src/components/Board.tsx", "src/components/Panel.tsx", "src/jobs/scheduler.ts", "test/auth.test.ts",
-    "test/billing.test.ts", "package.json", "README.md", "docs/architecture.md", "scripts/deploy.sh",
-    "src/db/schema.sql", "src/db/migrate.ts", "src/upload/s3.ts", "src/search/indexer.ts", "src/search/query.ts",
-    "src/notifications/email.ts", "AGENTS.md", "justfile", "eslint.config.ts", "src/export/csv.ts",
+  "src/server/index.ts",
+  "src/lib/retry.ts",
+  "src/lib/cache.ts",
+  "src/routes/billing.ts",
+  "src/routes/auth.ts",
+  "src/components/Board.tsx",
+  "src/components/Panel.tsx",
+  "src/jobs/scheduler.ts",
+  "test/auth.test.ts",
+  "test/billing.test.ts",
+  "package.json",
+  "README.md",
+  "docs/architecture.md",
+  "scripts/deploy.sh",
+  "src/db/schema.sql",
+  "src/db/migrate.ts",
+  "src/upload/s3.ts",
+  "src/search/indexer.ts",
+  "src/search/query.ts",
+  "src/notifications/email.ts",
+  "AGENTS.md",
+  "justfile",
+  "eslint.config.ts",
+  "src/export/csv.ts",
 ]
 // prettier-ignore
 const COMMANDS = [
-    "bun test", "bun run lint", "git status --short", "git diff --stat", "gh pr view --json title,state",
-    "gh run list --limit 5", "bunx tsc --noEmit", "rg -n 'TODO' src", "just check", "ls -la src",
+  "bun test",
+  "bun run lint",
+  "git status --short",
+  "git diff --stat",
+  "gh pr view --json title,state",
+  "gh run list --limit 5",
+  "bunx tsc --noEmit",
+  "rg -n 'TODO' src",
+  "just check",
+  "ls -la src",
 ]
 const PERSON_PROMPTS = [
   "Fix the flaky test in {file} and tell me why it flaked.",
@@ -161,7 +264,7 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}) {
   const store = new BlobStore()
   const drafts = []
   const edges = []
-  const fill = template =>
+  const fill = (template) =>
     template
       .replaceAll("{file}", d.pick(FILES))
       .replaceAll("{module}", d.pick(MODULES))
@@ -170,60 +273,61 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}) {
   const baseCache = new Map()
   const shared = (key, make) => {
     let p = baseCache.get(key)
-    if (!p) baseCache.set(key, (p = make()))
+    if (!p) baseCache.set(key, p = make())
     return p
   }
-  const systemPart = provider =>
+  const systemPart = (provider) =>
     shared(`system:${provider}`, () => {
       const sections = ["Tone and style", "Doing tasks", "Tool usage policy", "Code references", "Safety"]
       const size = provider === "codex" ? 5200 : provider === "claude" ? 3600 : 2400
-      const text = sections.map(h => `# ${h}\n${prose(`${provider}:${h}`, size)}`).join("\n")
+      const text = sections.map((h) => `# ${h}\n${prose(`${provider}:${h}`, size)}`).join("\n")
       const items = sections
         .map((h, i) =>
-          item(store, h, `# ${h}\n${prose(`${provider}:${h}`, size)}${i < sections.length - 1 ? "\n" : ""}`),
+          item(store, h, `# ${h}\n${prose(`${provider}:${h}`, size)}${i < sections.length - 1 ? "\n" : ""}`)
         )
         .sort((a, b) => b.tokens - a.tokens)
       return { ...part(store, "system", `${provider} system prompt`, text), items }
     })
   const instructionsPart = (provider, cwd) =>
     shared(`instructions:${provider}:${cwd}`, () => {
-      const files =
-        provider === "claude"
-          ? ["~/.claude/CLAUDE.md", `${cwd}/CLAUDE.md`, "~/.claude/rules/pstack-models.md"]
-          : provider === "codex"
-            ? ["~/.codex/AGENTS.md", `${cwd}/AGENTS.md`]
-            : provider === "antigravity"
-              ? ["~/.gemini/GEMINI.md"]
-              : [`${cwd}/AGENTS.md`]
-      const items = files.map(f => item(store, f, prose(f, 1200 + (hash32(f) % 9000))))
+      const files = provider === "claude"
+        ? ["~/.claude/CLAUDE.md", `${cwd}/CLAUDE.md`, "~/.claude/rules/pstack-models.md"]
+        : provider === "codex"
+        ? ["~/.codex/AGENTS.md", `${cwd}/AGENTS.md`]
+        : provider === "antigravity"
+        ? ["~/.gemini/GEMINI.md"]
+        : [`${cwd}/AGENTS.md`]
+      const items = files.map((f) => item(store, f, prose(f, 1200 + (hash32(f) % 9000))))
       return part(store, "instructions", "instruction files", null, { items })
     })
-  const skillsPart = provider =>
+  const skillsPart = (provider) =>
     shared(`skills:${provider}`, () => {
       const names = provider === "codex" ? SKILLS.slice(0, 31) : SKILLS
-      const items = names.map(n => item(store, n, `- ${n}: ${prose(`skill:${n}`, 180 + (hash32(n) % 520))}`))
+      const items = names.map((n) => item(store, n, `- ${n}: ${prose(`skill:${n}`, 180 + (hash32(n) % 520))}`))
       return part(store, "skills", `${names.length} skills`, null, { items })
     })
-  const toolsPart = provider =>
+  const toolsPart = (provider) =>
     shared(`tools:${provider}`, () => {
       const names = provider === "codex" ? CODEX_TOOLS : provider === "claude" ? CLAUDE_TOOLS : CODEX_TOOLS.slice(0, 8)
-      const items = names.map(n =>
-        item(store, n, JSON.stringify({ name: n, description: prose(`tool:${n}`, 300 + (hash32(n) % 4200)) })),
+      const items = names.map((n) =>
+        item(store, n, JSON.stringify({ name: n, description: prose(`tool:${n}`, 300 + (hash32(n) % 4200)) }))
       )
       return part(store, "tools", `${names.length} tools`, null, { items })
     })
-  const mcpPart = servers =>
+  const mcpPart = (servers) =>
     shared(`mcp:${servers.join(",")}`, () => {
-      const items = servers.map(n => item(store, n, prose(`mcp:${n}`, MCP_SERVERS[n])))
+      const items = servers.map((n) => item(store, n, prose(`mcp:${n}`, MCP_SERVERS[n])))
       return part(store, "mcp", `${servers.length} MCP servers`, null, { items })
     })
-  const personaPart = label =>
-    shared(`persona:${label}`, () =>
-      part(store, "persona", label, prose(`persona:${label}`, 1500 + (hash32(label) % 5000))),
+  const personaPart = (label) =>
+    shared(
+      `persona:${label}`,
+      () => part(store, "persona", label, prose(`persona:${label}`, 1500 + (hash32(label) % 5000))),
     )
-  const memoryPart = cwd =>
-    shared(`memory:${cwd}`, () =>
-      part(store, "memory", "MEMORY.md", prose(`memory:${cwd}`, 900 + (hash32(cwd) % 2400))),
+  const memoryPart = (cwd) =>
+    shared(
+      `memory:${cwd}`,
+      () => part(store, "memory", "MEMORY.md", prose(`memory:${cwd}`, 900 + (hash32(cwd) % 2400))),
     )
   function baseFor(provider, role, cwd, persona, start) {
     const base = [systemPart(provider)]
@@ -239,8 +343,9 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}) {
     if (provider === "claude" && role !== "subagent") base.push(memoryPart(cwd))
     const env = `cwd: ${cwd}\nplatform: darwin\ndate: ${new Date(start).toISOString().slice(0, 10)}\ngit status: clean`
     base.push(part(store, "environment", "environment", env))
-    if (provider === "claude")
+    if (provider === "claude") {
       base.push(shared("harness", () => part(store, "harness", "system reminders", prose("harness", 700))))
+    }
     return base
   }
   function draft(o) {
@@ -248,16 +353,17 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}) {
     const tracked = o.role === "chat" || o.role === "bot" || o.role === "worker" || o.role === "system"
     const id = tracked ? `orca-${d.hex(10)}` : `${o.provider}:${native}`
     const slug = o.cwd.replace(/^~\//, "-Users-dev-").replaceAll("/", "-")
-    const source =
-      o.role === "system"
-        ? "orca-journal"
-        : o.provider === "claude"
-          ? `~/.claude/projects/${slug}/${o.role === "subagent" ? `${d.uuid()}/subagents/agent-${d.hex(16)}` : native}.jsonl`
-          : o.provider === "codex"
-            ? `~/.codex/sessions/2026/12/10/rollout-2026-12-10T${d.hex(6)}-${native}.jsonl`
-            : o.provider === "antigravity"
-              ? `~/.gemini/antigravity/conversations/${native}.pb`
-              : `~/.local/share/opencode/storage/session/ses_${d.hex(12)}.json`
+    const source = o.role === "system"
+      ? "orca-journal"
+      : o.provider === "claude"
+      ? `~/.claude/projects/${slug}/${
+        o.role === "subagent" ? `${d.uuid()}/subagents/agent-${d.hex(16)}` : native
+      }.jsonl`
+      : o.provider === "codex"
+      ? `~/.codex/sessions/2026/12/10/rollout-2026-12-10T${d.hex(6)}-${native}.jsonl`
+      : o.provider === "antigravity"
+      ? `~/.gemini/antigravity/conversations/${native}.pb`
+      : `~/.local/share/opencode/storage/session/ses_${d.hex(12)}.json`
     const p = PACE[o.pace]
     const times = []
     let t = Math.max(FROM, o.start)
@@ -297,12 +403,11 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}) {
   }
   function send(kind, a, ai, b, bi, subject, body) {
     // A message that starts a turn lands just before it; a returned result or an unanswered one, when the sender stops.
-    const at =
-      bi !== null && kind !== "subagent_done"
-        ? b.times[bi].start - SEC
-        : ai !== null
-          ? a.times[ai].end
-          : b.times[0].start
+    const at = bi !== null && kind !== "subagent_done"
+      ? b.times[bi].start - SEC
+      : ai !== null
+      ? a.times[ai].end
+      : b.times[0].start
     const blob = store.put(body, LIMITS.prompt)
     edges.push({
       id: `e${edges.length + 1}`,
@@ -394,7 +499,11 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}) {
         pace: "worker",
       })
       budget.left--
-      const brief = `Read ~/.agents/worker.md before anything else.\n\nGoal: ${task}.\nFiles: ${d.pick(FILES)}, ${d.pick(FILES)}.\nAcceptance: tests pass, lint clean.\nReport with worker_done and the branch name.\n\n${prose(`brief:${task}`, 600)}`
+      const brief = `Read ~/.agents/worker.md before anything else.\n\nGoal: ${task}.\nFiles: ${d.pick(FILES)}, ${
+        d.pick(FILES)
+      }.\nAcceptance: tests pass, lint clean.\nReport with worker_done and the branch name.\n\n${
+        prose(`brief:${task}`, 600)
+      }`
       send("dispatch", bot, di, worker, 0, task, brief)
       const last = worker.times.length - 1
       if ((first && w === 0) || (!first && last > 2 && d.chance(0.45))) {
@@ -534,27 +643,23 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}) {
   let isolatedCount = 0
   function isolated(budget) {
     const n = isolatedCount++
-    const provider =
-      n === 0
-        ? "antigravity"
-        : n === 1
-          ? "opencode"
-          : n === 2
-            ? "claude"
-            : d.weighted({ claude: 35, codex: 30, antigravity: 15, opencode: 20 })
+    const provider = n === 0
+      ? "antigravity"
+      : n === 1
+      ? "opencode"
+      : n === 2
+      ? "claude"
+      : d.weighted({ claude: 35, codex: 30, antigravity: 15, opencode: 20 })
     const long = n === 2 || d.chance(0.22)
     const tracked = (provider === "claude" || provider === "codex") && d.chance(0.6)
     const turns = long ? d.int(60, 76) : d.int(2, 38)
-    const model =
-      provider === "claude"
-        ? turns > 16
-          ? MODELS.opus
-          : d.pick([MODELS.opus, MODELS.sonnet])
-        : provider === "codex"
-          ? MODELS.codex
-          : provider === "antigravity"
-            ? MODELS.gemini
-            : MODELS.kimi
+    const model = provider === "claude"
+      ? turns > 16 ? MODELS.opus : d.pick([MODELS.opus, MODELS.sonnet])
+      : provider === "codex"
+      ? MODELS.codex
+      : provider === "antigravity"
+      ? MODELS.gemini
+      : MODELS.kimi
     draft({
       provider,
       role: tracked ? "chat" : "external",
@@ -579,7 +684,7 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}) {
     else isolated(budget)
   }
   // Turns are filled last, once every message and returned result has found its turn.
-  const toolNames = dr => {
+  const toolNames = (dr) => {
     const p = dr.s.provider
     if (p === "codex") return { shell: 50, apply_patch: 20, update_plan: 6, web_search: 2, mcp__orca__send: 2 }
     if (p === "claude") {
@@ -604,8 +709,8 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}) {
     const target = /read|Read|Edit|Write|apply_patch|edit/.test(tool)
       ? d.pick(FILES)
       : /Grep|Glob/.test(tool)
-        ? d.pick(MODULES)
-        : d.pick(COMMANDS)
+      ? d.pick(MODULES)
+      : d.pick(COMMANDS)
     const label = `${tool}: ${target}`
     // Most outputs repeat (the same file read twice), so blobs are shared; one in five is fresh text.
     const fresh = d.chance(0.2)
@@ -613,8 +718,8 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}) {
     const full = /Read|read_file/.test(tool)
       ? 400 + (hash32(key) % 14000)
       : /WebFetch|web_fetch/.test(tool)
-        ? 4000 + (hash32(key) % 24000)
-        : 120 + (hash32(key) % 3000)
+      ? 4000 + (hash32(key) % 24000)
+      : 120 + (hash32(key) % 3000)
     const shown = Math.min(full, fresh ? 400 : LIMITS.result + 200)
     return item(store, label, `$ ${target}\n${prose(key, shown)}`, {
       limit: LIMITS.result,
@@ -708,7 +813,7 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}) {
     version: 1,
     range: { from: new Date(FROM).toISOString(), to: new Date(TO).toISOString() },
     generatedAt: new Date(TO).toISOString(),
-    sessions: drafts.map(x => x.s).sort((a, b) => a.startedAt.localeCompare(b.startedAt)),
+    sessions: drafts.map((x) => x.s).sort((a, b) => a.startedAt.localeCompare(b.startedAt)),
     edges: edges.sort((a, b) => a.at.localeCompare(b.at)),
     blobs: store.blobs,
     images: { "mascot:demo": DEMO_PICTURE },

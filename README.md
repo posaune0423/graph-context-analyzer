@@ -7,16 +7,17 @@
 
 ## インストール
 
-Bun 1.3 以上が必要です。
+Requires Deno 2.9 or later.
 
 ```bash
 git clone git@github.com:posaune0423/graph-context-analyzer.git
 cd graph-context-analyzer
-bun install
-bun link   # gta と graph-context-analyzer を ~/.bun/bin に入れる
+deno task gta --help
 ```
 
 ## 使い方
+
+Run the examples as `deno task gta …` from this checkout.
 
 ```bash
 gta --open                        # 直近 24 時間でボードを開く（gta serve と同じ）
@@ -44,10 +45,9 @@ gta build --from "2026-12-10 09:00" --to 2026-12-10 --out /tmp/board.html --json
 ## 開発
 
 ```bash
-bun install
-just check      # lint、format、型チェック、テスト
+deno task check
 just test
 ```
 
 - 収集側（`src/lib/`）とボード（`src/board/`）が共有するグラフの形は `src/lib/contract.ts` です。
-- `src/lib/render.ts` が `src/board/` を Bun.build で 1 つの HTML にまとめます。
+- `src/lib/render.ts` bundles `src/board/` into a single HTML file with esbuild.

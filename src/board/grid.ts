@@ -22,7 +22,7 @@ export class Grid<T> {
 
   insert(item: T, box: Box) {
     const keys: number[] = []
-    this.span(box, key => {
+    this.span(box, (key) => {
       const set = this.cells.get(key)
       if (set) set.add(item)
       else this.cells.set(key, new Set([item]))
@@ -45,14 +45,13 @@ export class Grid<T> {
   query(box: Box): Set<T> {
     const out = new Set<T>()
     // A box wider than the board visits only the cells that exist.
-    const count =
-      (Math.floor(box.x1 / CELL) - Math.floor(box.x0 / CELL) + 1) *
+    const count = (Math.floor(box.x1 / CELL) - Math.floor(box.x0 / CELL) + 1) *
       (Math.floor(box.y1 / CELL) - Math.floor(box.y0 / CELL) + 1)
     if (count > this.cells.size) {
       for (const set of this.cells.values()) for (const item of set) out.add(item)
       return out
     }
-    this.span(box, key => {
+    this.span(box, (key) => {
       for (const item of this.cells.get(key) ?? []) out.add(item)
     })
     return out

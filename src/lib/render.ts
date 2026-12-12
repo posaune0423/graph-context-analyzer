@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs"
 import path from "node:path"
-import type { BunPlugin } from "bun"
-import type { Graph } from "./contract"
+import { fileURLToPath } from "node:url"
+import { build, type Plugin } from "esbuild"
+import type { Graph } from "./contract.ts"
 
-const BOARD_DIR = path.join(import.meta.dirname, "..", "board")
+const BOARD_DIR = fileURLToPath(new URL("../board/", import.meta.url))
 
 const CSS_TAG = '<link rel="stylesheet" href="board.css">'
 const JS_TAG = '<script src="board.js"></script>'
@@ -12,7 +13,7 @@ const DATA_TAG = /<script type="application\/json" id="graph-data">[\s\S]*?<\/sc
 const MIME: Record<string, string> = { ".svg": "image/svg+xml", ".png": "image/png" }
 
 /** Image imports (provider logos) become data URLs, so the board file opens on its own. */
-const inlineImages: BunPlugin = {
+const inlineImages: Plugin = {
   name: "inline-images",
   setup(build) {
     build.onLoad({ filter: /\.(svg|png)$/ }, ({ path: file }) => {
@@ -34,14 +35,15 @@ export async function renderBoard(
   }
   if (!DATA_TAG.test(html)) throw new Error("board/index.html must contain the graph-data script tag")
 
-  const build = await Bun.build({
-    entrypoints: [path.join(boardDir, "board.ts")],
-    target: "browser",
+  const result = await build({
+    entryPoints: [path.join(boardDir, "board.ts")],
+    platform: "browser",
+    bundle: true,
+    write: false,
     format: "iife",
     plugins: [inlineImages],
   })
-  if (!build.success) throw new AggregateError(build.logs, "board.ts failed to bundle")
-  const js = (await build.outputs[0].text()).replaceAll("</script", "<\\/script")
+  const js = result.outputFiles[0].text.replaceAll("</script", "<\\/script")
 
   // "<" escaped as < keeps transcript text from closing the script element.
   const json = JSON.stringify(graph).replaceAll("<", "\\u003c")

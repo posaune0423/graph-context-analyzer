@@ -1,15 +1,15 @@
 // Entry point: read the inlined graph, build the world, then draw it on one canvas. Pan, zoom, drag, hover
 // and select change a little state and ask for a frame; each frame draws what is in view at the detail the
 // scale allows. The world is rebuilt only when the period or the provider filter changes.
-import type { Graph, Provider } from "../lib/contract"
-import { type Day, endOf, startOf } from "./calendar"
-import { BAR, type Card, CARD_W, HEAD_Y, type Level, levelOf, ROW_H, ROWS_Y, setExpanded } from "./cards"
-import { byId, h } from "./dom"
-import { draw, type Scene } from "./draw"
-import { edgeStyle } from "./edges"
-import { byPeriod, byProvider, keepTarget, type Period, providerCounts } from "./filter"
-import { createHud } from "./hud"
-import { fmtEst, GROUPS, turnKey } from "./model"
+import type { Graph, Provider } from "../lib/contract.ts"
+import { type Day, endOf, startOf } from "./calendar.ts"
+import { BAR, type Card, CARD_W, HEAD_Y, type Level, levelOf, ROW_H, ROWS_Y, setExpanded } from "./cards.ts"
+import { byId, h } from "./dom.ts"
+import { draw, type Scene } from "./draw.ts"
+import { edgeStyle } from "./edges.ts"
+import { byPeriod, byProvider, keepTarget, type Period, providerCounts } from "./filter.ts"
+import { createHud } from "./hud.ts"
+import { fmtEst, GROUPS, turnKey } from "./model.ts"
 import {
   type BarData,
   bars,
@@ -20,8 +20,8 @@ import {
   sessionPanel,
   type Target,
   turnPanel,
-} from "./panel"
-import { bounds, buildWorld, type Hit, hitAt, moved, raise, type World } from "./world"
+} from "./panel.ts"
+import { bounds, buildWorld, type Hit, hitAt, moved, raise, type World } from "./world.ts"
 
 const MIN_K = 0.01
 const MAX_K = 3
@@ -141,13 +141,13 @@ async function load(p: Period) {
 /** Hide or show one provider; with only, show that provider alone (again: show all). One stays on. */
 function toggleProvider(p: Provider, only: boolean) {
   const present = counts.map(([q]) => q)
-  const others = present.filter(q => q !== p)
+  const others = present.filter((q) => q !== p)
   if (only) {
-    const alone = !hidden.has(p) && others.every(q => hidden.has(q))
+    const alone = !hidden.has(p) && others.every((q) => hidden.has(q))
     hidden.clear()
-    if (!alone) for (const q of others) hidden.add(q)
+    if (!alone) { for (const q of others) hidden.add(q) }
   } else if (hidden.has(p)) hidden.delete(p)
-  else if (others.some(q => !hidden.has(q))) hidden.add(p)
+  else if (others.some((q) => !hidden.has(q))) hidden.add(p)
   else return
   rebuild()
 }
@@ -184,15 +184,13 @@ function frame(now: number) {
 function scene(w: number, hgt: number, dpr: number): Scene {
   const t = selected
   const card = t && t.kind !== "edge" ? (world.cards.get(t.id) ?? null) : null
-  const row =
-    card && t?.kind === "turn"
-      ? card.rows.findIndex(r => r.kind === "turn" && card.view.turns[r.pos].turn.index === t.index)
-      : -1
+  const row = card && t?.kind === "turn"
+    ? card.rows.findIndex((r) => r.kind === "turn" && card.view.turns[r.pos].turn.index === t.index)
+    : -1
   const hv = hover
-  const hoverRow =
-    hv?.kind === "card" && hv.row !== null && hv.card.rows[hv.row].kind !== "note"
-      ? { card: hv.card, row: hv.row }
-      : null
+  const hoverRow = hv?.kind === "card" && hv.row !== null && hv.card.rows[hv.row].kind !== "note"
+    ? { card: hv.card, row: hv.row }
+    : null
   return {
     world,
     view,
@@ -325,7 +323,7 @@ function select(t: Target | null) {
       litCards.add(t.id)
       for (const e of index.byTurn.get(turnKey(t.id, t.index)) ?? []) light(e)
       const card = cards.get(t.id)
-      const shown = card?.rows.some(r => r.kind === "turn" && card.view.turns[r.pos].turn.index === t.index)
+      const shown = card?.rows.some((r) => r.kind === "turn" && card.view.turns[r.pos].turn.index === t.index)
       if (card && !shown && !card.expanded) expand(card, true)
     } else {
       const e = world.edgesById.get(t.id)
@@ -346,7 +344,7 @@ function renderPanel() {
     index: world.index,
     views: world.views,
     edges: world.edgesById,
-    go: t => {
+    go: (t) => {
       select(t)
       reveal(t)
     },
@@ -355,10 +353,10 @@ function renderPanel() {
   const content = !t
     ? []
     : t.kind === "session"
-      ? sessionPanel(ctx, t.id)
-      : t.kind === "turn"
-        ? turnPanel(ctx, t.id, t.index)
-        : edgePanel(ctx, t.id)
+    ? sessionPanel(ctx, t.id)
+    : t.kind === "turn"
+    ? turnPanel(ctx, t.id, t.index)
+    : edgePanel(ctx, t.id)
   panel.replaceChildren(...content)
   panel.hidden = content.length === 0
   panel.scrollTop = 0
@@ -393,7 +391,7 @@ function hitAtClient(cx: number, cy: number): Hit | null {
   return hitAt(world, p.x, p.y, 6 / view.k)
 }
 
-board.addEventListener("pointerdown", e => {
+board.addEventListener("pointerdown", (e) => {
   if (e.button !== 0 || gesture) return
   focus = null
   const hit = hitAtClient(e.clientX, e.clientY)
@@ -404,7 +402,7 @@ board.addEventListener("pointerdown", e => {
   hideTip()
 })
 
-board.addEventListener("pointermove", e => {
+board.addEventListener("pointermove", (e) => {
   const g = gesture
   if (!g || e.pointerId !== g.pid) return
   if (!g.moved) {
@@ -446,13 +444,13 @@ function click(hit: Hit | null) {
     const { card } = hit
     const row = hit.row === null ? null : card.rows[hit.row]
     if (row?.kind === "more") expand(card, !card.expanded)
-    else if (row?.kind === "turn")
+    else if (row?.kind === "turn") {
       select({ kind: "turn", id: card.view.s.id, index: card.view.turns[row.pos].turn.index })
-    else select({ kind: "session", id: card.view.s.id })
+    } else select({ kind: "session", id: card.view.s.id })
   } else select(hit?.kind === "edge" ? { kind: "edge", id: hit.v.e.id } : null)
 }
 
-board.addEventListener("dblclick", e => {
+board.addEventListener("dblclick", (e) => {
   if (!hitAtClient(e.clientX, e.clientY)) fit()
 })
 
@@ -461,7 +459,7 @@ board.addEventListener("dblclick", e => {
 let trackpadUntil = 0
 board.addEventListener(
   "wheel",
-  e => {
+  (e) => {
     e.preventDefault()
     const now = performance.now()
     if (e.deltaX !== 0 || !Number.isInteger(e.deltaY)) trackpadUntil = now + 400
@@ -486,7 +484,7 @@ board.addEventListener(
   { passive: false },
 )
 
-document.addEventListener("keydown", e => {
+document.addEventListener("keydown", (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return
   if (e.key === "Escape") {
     if (!hud.closeCalendar()) select(null)
@@ -535,12 +533,11 @@ function nearest(from: Card, dx: number, dy: number): Card | null {
 function say(f: Focus) {
   const { s, turns } = f.card.view
   const row = f.row === null ? null : f.card.rows[f.row]
-  announce.textContent =
-    row?.kind === "turn"
-      ? `Turn ${turns[row.pos].turn.index + 1} of ${s.title || s.id}: ${turns[row.pos].turn.prompt || "no prompt"}`
-      : row?.kind === "more"
-        ? `${f.card.expanded ? "Show the first 30 turns" : `${row.hidden} more turns`}, press Enter`
-        : `${s.role} session ${s.title || s.id}, ${s.provider}, ${s.turns.length} turns`
+  announce.textContent = row?.kind === "turn"
+    ? `Turn ${turns[row.pos].turn.index + 1} of ${s.title || s.id}: ${turns[row.pos].turn.prompt || "no prompt"}`
+    : row?.kind === "more"
+    ? `${f.card.expanded ? "Show the first 30 turns" : `${row.hidden} more turns`}, press Enter`
+    : `${s.role} session ${s.title || s.id}, ${s.provider}, ${s.turns.length} turns`
 }
 
 function focusOn(f: Focus) {
@@ -582,7 +579,7 @@ canvas.addEventListener("focus", () => {
 })
 canvas.addEventListener("blur", requestDraw)
 
-canvas.addEventListener("keydown", e => {
+canvas.addEventListener("keydown", (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey || !world.cards.size) return
   const f = focus
   if (e.key === "Tab") {
@@ -600,16 +597,16 @@ canvas.addEventListener("keydown", e => {
     return
   }
   const { card, row } = f
-  const rows = card.rows.map((_, i) => i).filter(i => actionable(card, i))
+  const rows = card.rows.map((_, i) => i).filter((i) => actionable(card, i))
   const at = row === null ? -1 : rows.indexOf(row)
   let next: Focus | null = null
   if (e.key === "ArrowDown") {
     if (at + 1 < rows.length) next = { card, row: rows[at + 1] }
-    else next = (c => (c ? { card: c, row: null } : null))(nearest(card, 0, 1))
+    else next = ((c) => (c ? { card: c, row: null } : null))(nearest(card, 0, 1))
   } else if (e.key === "ArrowUp") {
     if (at > 0) next = { card, row: rows[at - 1] }
     else if (at === 0) next = { card, row: null }
-    else next = (c => (c ? { card: c, row: null } : null))(nearest(card, 0, -1))
+    else next = ((c) => (c ? { card: c, row: null } : null))(nearest(card, 0, -1))
   } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
     const c = nearest(card, e.key === "ArrowLeft" ? -1 : 1, 0)
     if (c) next = { card: c, row: null }
@@ -618,7 +615,7 @@ canvas.addEventListener("keydown", e => {
     // Opening or closing a list moves its "more" row; keep the focus on it, judged before the rows change.
     const wasMore = row !== null && card.rows[row]?.kind === "more"
     click({ kind: "card", card, row })
-    const more = card.rows.findIndex(r => r.kind === "more")
+    const more = card.rows.findIndex((r) => r.kind === "more")
     if (wasMore && more >= 0) focus = { card, row: more }
     return focus && say(focus)
   } else return
@@ -650,8 +647,11 @@ function setHover(hit: Hit | null) {
   if (sameHit(hit, hover)) return
   hover = hit
   const row = hit?.kind === "card" && hit.row !== null ? hit.card.rows[hit.row] : null
-  board.style.cursor =
-    hit?.kind === "edge" || row?.kind === "more" ? "pointer" : hit?.kind === "card" && hit.row !== null ? "default" : ""
+  board.style.cursor = hit?.kind === "edge" || row?.kind === "more"
+    ? "pointer"
+    : hit?.kind === "card" && hit.row !== null
+    ? "default"
+    : ""
   clearTimeout(prefetchTimer)
   const t = targetOf(hit)
   if (live && t) prefetchTimer = setTimeout(() => prefetch(world.graph, t, false), PREFETCH_MS)
@@ -690,8 +690,9 @@ function barTip(e: PointerEvent, data: BarData, at: number) {
       const row = h("div", i === seg ? "lg on" : "lg")
       const sw = h("i", x.group === "rest" ? "sw rest" : "sw")
       sw.style.background = GROUPS[x.group].color
-      const name =
-        x.group === "earlier" || x.group === "rest" ? GROUPS[x.group].label : x.kinds.map(([k]) => k).join(", ")
+      const name = x.group === "earlier" || x.group === "rest"
+        ? GROUPS[x.group].label
+        : x.kinds.map(([k]) => k).join(", ")
       row.append(sw, h("span", "l", name), h("span", "t", fmtEst(x.tokens)))
       return row
     })
@@ -704,7 +705,7 @@ function barTip(e: PointerEvent, data: BarData, at: number) {
   placeTip(e)
 }
 
-document.addEventListener("pointermove", e => {
+document.addEventListener("pointermove", (e) => {
   if (gesture) return
   const target = e.target as Element
   if (target !== canvas) {

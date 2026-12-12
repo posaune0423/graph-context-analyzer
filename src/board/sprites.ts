@@ -19,7 +19,7 @@ export function sprite(src: string, round: boolean, onReady: () => void): Sprite
     // object-fit: contain, as the DOM images were drawn; an SVG without a size counts as square.
     const iw = img.naturalWidth || 1
     const ih = img.naturalHeight || iw
-    sp.mips = SIZES.map(size => {
+    sp.mips = SIZES.map((size) => {
       const c = document.createElement("canvas")
       c.width = c.height = size
       const g = c.getContext("2d")
@@ -43,6 +43,6 @@ export function sprite(src: string, round: boolean, onReady: () => void): Sprite
 /** Draw at (x, y) with side size in the current transform; px is that side in device pixels. */
 export function drawSprite(ctx: CanvasRenderingContext2D, sp: Sprite, x: number, y: number, size: number, px: number) {
   if (!sp.mips) return
-  const mip = sp.mips.find(m => m.width >= px) ?? sp.mips[sp.mips.length - 1]
+  const mip = sp.mips.find((m) => m.width >= px) ?? sp.mips[sp.mips.length - 1]
   ctx.drawImage(mip, x, y, size, size)
 }

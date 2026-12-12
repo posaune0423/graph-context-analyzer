@@ -1,10 +1,10 @@
 // The header: the period (opens the calendar), the provider filter, counts, warnings and the bar legend.
-import type { Graph, Provider } from "../lib/contract"
-import { calendar, type Day, dayOf } from "./calendar"
-import { h } from "./dom"
-import type { Period } from "./filter"
-import { providerMark, providerName } from "./logos"
-import { fmtDayClock, GROUPS, type Group, type SessionView } from "./model"
+import type { Graph, Provider } from "../lib/contract.ts"
+import { calendar, type Day, dayOf } from "./calendar.ts"
+import { h } from "./dom.ts"
+import type { Period } from "./filter.ts"
+import { providerMark, providerName } from "./logos.ts"
+import { fmtDayClock, type Group, GROUPS, type SessionView } from "./model.ts"
 
 export type HudProps = {
   shown: Graph
@@ -86,7 +86,7 @@ export function createHud(hud: HTMLElement, cal: HTMLElement, actions: HudAction
         chip.setAttribute("aria-pressed", String(on))
         chip.title = `${providerName(p)}: click to ${on ? "hide" : "show"}, ⌥-click to show only ${providerName(p)}`
         chip.append(providerMark(p, "pv-logo"), String(n))
-        chip.addEventListener("click", e => actions.toggleProvider(p, e.altKey))
+        chip.addEventListener("click", (e) => actions.toggleProvider(p, e.altKey))
         group.append(chip)
       }
       items.push(group)
