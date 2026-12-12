@@ -7,6 +7,7 @@
     "gta": "deno run -A src/cli.ts",
     "bench:board": "deno run -A scripts/bench-board.ts",
     "test": "deno test -A tests/",
+    "test:coverage": "deno task test --clean --coverage --coverage-raw-data-only && deno coverage --include='^file:.*/src/' --threshold=0 --lcov --output=coverage/lcov.info coverage && deno coverage --include='^file:.*/src/' --threshold=0 --html coverage && deno coverage --include='^file:.*/src/' coverage > coverage/summary.md && cat coverage/summary.md",
     "check": "deno fmt --check && deno lint && deno check src/cli.ts src/board/board.ts scripts/*.ts tests/**/*.ts && deno task test",
     "lefthook": "deno run -A npm:lefthook@1.13.6",
     "hooks:install": "deno task lefthook install",
@@ -20,6 +21,11 @@
     "@std/testing/bdd": "jsr:@std/testing@^1.0.0/bdd",
     "@hono/node-server": "npm:@hono/node-server@2.1.11",
     "esbuild": "npm:esbuild@0.28.2"
+  },
+  "coverage": {
+    "thresholds": {
+      "lines": 86
+    }
   },
   "compilerOptions": {
     "lib": [

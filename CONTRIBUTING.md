@@ -21,6 +21,15 @@ handling, and the board. Use only synthetic data in `tests/fixtures/`.
 Never attach real transcripts, board exports, or screenshots of real data to an issue or pull request. Use the synthetic
 fixtures to reproduce bugs and capture screenshots.
 
+## Measure test coverage
+
+Run `deno task test:coverage` to collect fresh coverage for the source modules loaded by the test suite. The task
+prints a summary and writes `coverage/lcov.info` and `coverage/html/index.html`. The `coverage/` directory is ignored
+by Git.
+
+CI enforces an 86% line coverage floor, includes the table in the job summary, and uploads the LCOV report as the
+`lcov` artifact.
+
 ## Benchmark the board
 
 Install the matching Chromium Headless Shell once, then run the optional benchmark.

@@ -49,5 +49,19 @@ jobs:
             exit 1
           fi
       - run: deno task check
+      - name: Run test coverage
+        run: deno task test:coverage
+      - name: Publish coverage summary
+        if: ${{ !cancelled() && hashFiles('coverage/summary.md') != '' }}
+        run: |
+          printf '## Test coverage\n\n' >> "$GITHUB_STEP_SUMMARY"
+          cat coverage/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload LCOV report
+        if: ${{ !cancelled() && hashFiles('coverage/lcov.info') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: lcov
+          path: coverage/lcov.info
+          if-no-files-found: error
       - run: deno publish --dry-run
       - run: deno task npm:smoke
