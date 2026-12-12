@@ -18,6 +18,7 @@ import {
   providerCounts,
 } from "./filter.ts"
 import { createHud } from "./hud.ts"
+import type { Point } from "./layout.ts"
 import { fmtEst, GROUPS, turnKey } from "./model.ts"
 import {
   type BarData,
@@ -216,6 +217,7 @@ function toggleProvider(p: Provider, only: boolean) {
 
 type View = { x: number; y: number; k: number }
 const view: View = { x: 0, y: 0, k: 1 }
+const coarsePointer = matchMedia("(pointer: coarse)")
 let raf = 0
 let drawn: Level | null = null
 let pct = ""
@@ -227,7 +229,8 @@ const requestDraw = () => {
 function frame(now: number) {
   raf = 0
   if (anim) stepAnimation(now)
-  const dpr = devicePixelRatio || 1
+  // Two samples per CSS pixel keep labels sharp while bounding the canvas fill cost on touchscreens.
+  const dpr = Math.min(devicePixelRatio || 1, coarsePointer.matches ? 2 : Infinity)
   const [w, hgt] = [innerWidth, innerHeight]
   if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(hgt * dpr)) {
     canvas.width = Math.round(w * dpr)
@@ -270,6 +273,7 @@ function scene(w: number, hgt: number, dpr: number): Scene {
 }
 
 addEventListener("resize", requestDraw)
+coarsePointer.addEventListener("change", requestDraw)
 // Moving the window to a screen with another pixel ratio redraws at the new density.
 function watchDpr() {
   matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener(
@@ -444,6 +448,24 @@ type Gesture = {
   card: Card | null
 }
 let gesture: Gesture | null = null
+const touches = new Map<number, Point>()
+let pinch: { from: View; center: Point; distance: number } | null = null
+
+function touchPair() {
+  const contacts = touches.values()
+  const a = contacts.next().value
+  const b = contacts.next().value
+  if (!a || !b) return null
+  return {
+    center: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+    distance: Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)),
+  }
+}
+
+function startPinch() {
+  const pair = touchPair()
+  pinch = pair && { ...pair, from: { ...view } }
+}
 
 const toWorld = (cx: number, cy: number) => ({ x: (cx - view.x) / view.k, y: (cy - view.y) / view.k })
 function hitAtClient(cx: number, cy: number): Hit | null {
@@ -452,7 +474,24 @@ function hitAtClient(cx: number, cy: number): Hit | null {
 }
 
 board.addEventListener("pointerdown", (e) => {
-  if (e.button !== 0 || gesture) return
+  if (e.button !== 0) return
+  if (e.pointerType === "touch" && (!gesture || touches.has(gesture.pid))) {
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    if (touches.size > 1) {
+      board.setPointerCapture(e.pointerId)
+      if (touches.size === 2) {
+        if (gesture?.moved && gesture.card) moved(world, gesture.card, true)
+        gesture = null
+        hover = null
+        anim = null
+        startPinch()
+        document.body.classList.add("dragging")
+        requestDraw()
+      }
+      return
+    }
+  }
+  if (gesture || pinch) return
   focus = null
   const hit = hitAtClient(e.clientX, e.clientY)
   const card = hit?.kind === "card" ? hit.card : null
@@ -463,6 +502,21 @@ board.addEventListener("pointerdown", (e) => {
 })
 
 board.addEventListener("pointermove", (e) => {
+  if (touches.has(e.pointerId)) {
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    if (pinch) {
+      const pair = touchPair()
+      if (pair) {
+        const k = clampK(pinch.from.k * pair.distance / pinch.distance)
+        const { x, y } = pinch.center
+        Object.assign(view, zoomedAt(pinch.from, x, y, k))
+        view.x += pair.center.x - x
+        view.y += pair.center.y - y
+        requestDraw()
+      }
+      return
+    }
+  }
   const g = gesture
   if (!g || e.pointerId !== g.pid) return
   if (!g.moved) {
@@ -488,6 +542,18 @@ board.addEventListener("pointermove", (e) => {
 })
 
 function endGesture(e: PointerEvent) {
+  if (touches.delete(e.pointerId) && pinch) {
+    startPinch()
+    if (!pinch) {
+      // The last finger can keep panning, even when it began on a card.
+      const remaining = touches.entries().next().value
+      if (remaining) {
+        const [pid, { x, y }] = remaining
+        gesture = { pid, x0: x, y0: y, x, y, moved: true, hit: null, card: null }
+      }
+    }
+    return
+  }
   const g = gesture
   if (!g || e.pointerId !== g.pid) return
   gesture = null
@@ -498,6 +564,7 @@ function endGesture(e: PointerEvent) {
 }
 board.addEventListener("pointerup", endGesture)
 board.addEventListener("pointercancel", endGesture)
+board.addEventListener("lostpointercapture", endGesture)
 
 function click(hit: Hit | null) {
   if (hit?.kind === "card") {
@@ -766,7 +833,7 @@ function barTip(e: PointerEvent, data: BarData, at: number) {
 }
 
 document.addEventListener("pointermove", (e) => {
-  if (gesture) return
+  if (gesture || pinch || e.pointerType === "touch") return
   const target = e.target as Element
   if (target !== canvas) {
     setHover(null)

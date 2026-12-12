@@ -11,7 +11,7 @@
   --purple: #7c5ce0;
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
   --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
-  --panel-w: 420px;
+  --panel-w: min(420px, 100vw);
 }
 
 html,
@@ -381,8 +381,8 @@ body.panel-open #hud {
 }
 #hud .legend {
   display: flex;
-  gap: 9px;
-  overflow: hidden;
+  flex-wrap: wrap;
+  gap: 2px 9px;
 }
 #hud .legend span {
   display: inline-flex;
