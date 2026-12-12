@@ -1,13 +1,112 @@
-# Graph Context Analyzer
+<div align="center">
 
-[English](../README.md)
+<h1><img src="assets/title.png" width="700" alt="Graph Context Analyzer" /></h1>
 
-**エージェントがコンテキストを何に使い、どう連携したかを 1 枚のボードで確認できます。**
+<p align="center">
+<a href="https://jsr.io/@posaune0423/gta"><img src="https://jsr.io/badges/@posaune0423/gta" alt="JSR version" /></a>
+<a href="https://jsr.io/@posaune0423/gta/score"><img src="https://jsr.io/badges/@posaune0423/gta/score" alt="JSR score" /></a>
+<a href="https://www.npmjs.com/package/@posaune0423/gta"><img src="https://img.shields.io/npm/v/@posaune0423/gta" alt="npm version" /></a>
+<a href="https://www.npmjs.com/package/@posaune0423/gta"><img src="https://img.shields.io/npm/dm/@posaune0423/gta" alt="Monthly npm downloads" /></a>
+<a href="https://github.com/posaune0423/graph-context-analyzer/actions/workflows/ci.yml"><img src="https://github.com/posaune0423/graph-context-analyzer/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+<a href="../LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT" /></a>
+</p>
+
+**エージェントのコンテキストの内訳とセッション間のつながりを、1 枚のボードで確認できます。**
 
 <img src="demo.gif" width="700" alt="合成データをアカウントで絞り込み、ボードを拡大・移動してターンのコンテキスト内訳を確認するデモ" />
 
+[English](../README.md)
+
+</div>
+
 `gta`
 は手元のエージェントの会話を読み込み、セッション、ターン、メッセージをブラウザーに表示します。デモには合成データを使っています。
+
+## クイックスタート
+
+グローバルインストールなしで起動できます。npm 版には Node.js 24 以降、JSR 版には Deno 2.9 以降が必要です。
+
+```sh
+npx @posaune0423/gta
+deno run -A jsr:@posaune0423/gta
+```
+
+Deno の[依存パッケージの最小公開経過時間](https://docs.deno.com/go/minimum-dependency-age)の設定により、公開直後の JSR
+版を実行できないことがあります。Deno が公開からの経過時間が短いと報告した場合は、npm
+版を使うか、設定した時間が経過してから JSR 版を試してください。
+
+npm 版は Bun や pnpm でも起動できます。
+
+```sh
+bunx @posaune0423/gta
+pnpm dlx @posaune0423/gta
+```
+
+gta が表示する URL（通常は `http://127.0.0.1:4823/`）を開くと、直近 24
+時間のボードが表示されます。カレンダーで別の日付を開く間は、gta を起動したままにしてください。
+
+## 対応データソース
+
+| ソース                                            | 読み込むデータ                                                                       |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Claude Code                                       | 手元のプロジェクトとサブエージェントの会話ログ                                       |
+| Codex                                             | 手元のセッションログとアーカイブ                                                     |
+| Orca                                              | セッション情報、オーケストレーションの依頼とメッセージ、ジャーナルに記録されたターン |
+| Antigravity、OpenCode、Cursor、GitHub Copilot CLI | Orca が記録したセッションとターン                                                    |
+
+保存先、プロファイルの検出方法、グラフのつながりについては、[データソース](sources.md)を参照してください。
+
+## インストール
+
+### JSR
+
+```sh
+deno install -g -A -n gta jsr:@posaune0423/gta
+```
+
+JSR 版は、ボードを描画するたびに、そのバージョンに対応するファイルをネットワーク経由で取得します。
+
+### npm
+
+```sh
+npm install -g @posaune0423/gta
+```
+
+### ソースから
+
+```sh
+git clone https://github.com/posaune0423/graph-context-analyzer.git
+cd graph-context-analyzer
+deno install --global --allow-all --config deno.json --name gta ./src/cli.ts
+```
+
+必要に応じて、インストール時に表示される Deno の bin ディレクトリを `PATH`
+に追加してください。インストールしたコマンドはクローン先を参照します。
+
+## 使い方
+
+```sh
+gta
+gta serve --last 12h --port 4824 --open
+gta serve --from 2026-12-10 --to 2026-12-11
+gta build --last 2d --out board.html --json graph.json
+gta serve --account codex:default
+```
+
+- `gta` と `gta serve` は、手元のマシンからだけアクセスできるサーバーを起動します。`--open` でブラウザーを開き、`--port`
+  でポートを指定できます。
+- `serve` と `build` では、`--last` に分（`m`）、時間（`h`）、日（`d`）を指定するか、`--from` と `--to`
+  で期間を指定できます。日付はローカル時刻で扱います。`--to` に日付だけを渡すと、その日の終わりまでを含みます。
+- `gta build` は指定した期間を単体で開ける HTML に書き出します。`--out` で HTML の保存先を指定し、`--json`
+  でグラフも書き出せます。書き出したファイルやスクリーンショットには実際の会話やツールの結果が含まれるため、手元で扱ってください。
+- `--account` は複数回指定できます。アカウントチップのツールチップかボードの URL から ID
+  をコピーしてください。指定したプロバイダー内でアカウントが絞り込まれます。
+- `--claude-home` と `--codex-home` でプロファイルを追加し、`--account-config`
+  で表示名を設定できます。別の保存先を使うには、`--orca-dir`、`--claude-dir`、`--codex-dir` を指定してください。
+
+すべてのフラグは `gta serve --help` または `gta build --help` で確認できます。
+
+## 機能
 
 | 機能                   | 確認できること                                                           |
 | ---------------------- | ------------------------------------------------------------------------ |
@@ -16,22 +115,32 @@
 | 絞り込み               | 日付、プロバイダー、アカウントで表示範囲を絞れます。                     |
 | ローカル表示と書き出し | ブラウザーで表示するか、単体で開ける HTML ファイルに書き出せます。       |
 
-## 使い方
+背景をドラッグすると移動し、スクロールやピンチで拡大縮小できます。`F`
+で全体を表示できます。カード、ターン、線を選ぶと詳細が開き、`Esc` で閉じます。
 
-[英語版の Quick start](../README.md#quick-start) を参照してインストールしてください。
+推定値には `≈` が付きます。プロバイダーの実測値があるときは合計を表示し、内訳を特定できない分を `unattributed`
+と表示します。
+
+## ドキュメント
+
+- [データソースとグラフの構成](sources.md)
+- [コントリビューションガイド](../CONTRIBUTING.md)
+- [リリースガイド](releasing.md)
+- [セキュリティポリシー](../SECURITY.md)
+
+## 開発
+
+開発環境のセットアップは[コントリビューションガイド](../CONTRIBUTING.md)を参照してください。
 
 ```sh
-gta --open
-gta build --last 6h --out board.html
+deno task gta --help
+deno task check
 ```
 
-- `gta --open` は直近 24 時間のボードを開きます。カレンダーで日付を変える間はコマンドを起動したままにしてください。
-- `gta build` は指定した期間を HTML
-  に書き出します。ボードには実際の会話やツールの結果が含まれるため、書き出したファイルやスクリーンショットは手元で扱ってください。
-- 背景をドラッグすると移動します。スクロールやピンチで拡大縮小し、`F`
-  で全体を表示できます。カード、ターン、線を選ぶと詳細が開き、`Esc` で閉じます。
-- **Accounts** メニューでプロバイダーごとにアカウントを絞り込めます。設定方法は[英語版の Usage](../README.md#usage)
-  を参照してください。
-- 期間の指定はローカル時刻です。`--to` に日付だけを渡すとその日の終わりまでを含みます。
+## スター履歴
 
-データの読み込み元とグラフの作り方は [データソース](sources.md) を参照してください。
+[![スター履歴のグラフ](https://api.star-history.com/chart?repos=posaune0423/graph-context-analyzer&type=date)](https://www.star-history.com/?repos=posaune0423%2Fgraph-context-analyzer&type=date)
+
+## ライセンス
+
+ソースコードは [MIT ライセンス](../LICENSE)で提供しています。各プロバイダーのロゴはそれぞれの権利者に帰属します。
