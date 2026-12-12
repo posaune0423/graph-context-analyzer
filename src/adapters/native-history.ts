@@ -141,9 +141,13 @@ export function titleLookup(codexRoots: string[]): (file: NativeTranscript, id: 
         } else {
           for (const line of content.split("\n")) {
             if (!line.trim()) continue
-            const row = record(JSON.parse(line))
-            const key = textValue(row["id"])
-            if (key) entries.set(key, { title: textValue(row["thread_name"]), cwd: undefined })
+            try {
+              const row = record(JSON.parse(line))
+              const key = textValue(row["id"])
+              if (key) entries.set(key, { title: textValue(row["thread_name"]), cwd: undefined })
+            } catch {
+              // A malformed or incomplete row has no bearing on the other titles.
+            }
           }
         }
       } catch {

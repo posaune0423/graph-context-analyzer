@@ -77,6 +77,23 @@ Deno.test("warm board blob reads use the refresh range until refresh succeeds", 
   assertEquals(Object.fromEntries(new URL(refreshedBlobUrl, "http://localhost/").searchParams), nextRange)
 })
 
+Deno.test("a saved board reads a missing blob from its original range when the refresh fails", async () => {
+  const rolling = { ...range, from: "2026-01-01T00:10:00Z" }
+  const miss = Promise.withResolvers<Response>()
+  const data = new BoardData(JSON.stringify({ range }), {
+    initialBlobRange: rolling,
+    request: (url) => {
+      if (url.startsWith("graph.json")) return Promise.resolve(Response.json({}, { status: 503 }))
+      const from = new URL(url, "http://localhost").searchParams.get("from")
+      return from === range.from ? Promise.resolve(new Response("earlier turn")) : miss.promise
+    },
+  })
+  const text = data.blob("earlier")
+  await assertRejects(() => data.loadRange(rolling, new AbortController().signal), Error, "503")
+  miss.resolve(new Response(null, { status: 404 }))
+  assertEquals(await text, "earlier turn")
+})
+
 Deno.test("prefetch and open share a request, cache by recency, and retry misses and failures", async () => {
   const urls: string[] = []
   const statuses = [200, 200, 200, 404, 500, 200]

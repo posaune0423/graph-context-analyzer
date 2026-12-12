@@ -47,6 +47,6 @@ export function start(): void {
       if (sent.has(key)) delete reply.blobs[key]
       else sent.add(key)
     }
-    port.postMessage(reply)
+    port.postMessage({ ...reply, provider: job.provider })
   })
 }

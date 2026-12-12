@@ -80,7 +80,8 @@ export class BoardData {
     if (key === null) return null
     const embedded = Object.hasOwn(this.graph.blobs, key) ? this.graph.blobs[key] : undefined
     if (embedded !== undefined) return embedded
-    if (!this.request) return null
+    const request = this.request
+    if (!request) return null
     const known = this.text.get(key)
     if (known !== undefined) {
       this.text.delete(key)
@@ -90,8 +91,16 @@ export class BoardData {
     const pending = this.pending
     const existing = pending.get(key)
     if (existing) return existing
-    const req = this.request(`blob/${encodeURIComponent(key)}?${query(this.blobRange ?? this.graph.range)}`)
+    const displayed = this.graph.range
+    const first = this.blobRange ?? displayed
+    const url = `blob/${encodeURIComponent(key)}?`
+    const req = request(url + query(first))
       .then(async (res) => {
+        if (
+          res.status === 404 && pending === this.pending && (first.from !== displayed.from || first.to !== displayed.to)
+        ) {
+          res = await request(url + query(displayed))
+        }
         if (res.status === 404) return null
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
         const text = await res.text()

@@ -8,6 +8,10 @@ import { openTranscriptCache } from "./transcript-cache.ts"
 
 export type { ParseJob } from "./transcript-worker.ts"
 
+export function transcriptKey(job: ParseJob): string {
+  return `${job.provider}:${job.file}`
+}
+
 export async function readTranscripts(
   jobs: readonly ParseJob[],
   store: BlobStore,
@@ -22,8 +26,8 @@ export async function readTranscripts(
         if (cache) {
           const reply = cache.read(job, () => parseJob(job))
           Object.assign(store.blobs, reply.blobs)
-          results.set(job.file, reply.result)
-        } else results.set(job.file, readTranscript(job, store))
+          results.set(transcriptKey(job), reply.result)
+        } else results.set(transcriptKey(job), readTranscript(job, store))
       }
     } finally {
       cache?.close()
@@ -51,10 +55,10 @@ export async function readTranscripts(
       worker.on("error", reject)
       worker.on("messageerror", reject)
       worker.on("exit", (code) => reject(new Error(`Transcript worker exited with code ${code}`)))
-      worker.on("message", (reply: ParseReply | null) => {
+      worker.on("message", (reply: (ParseReply & ParseJob) | null) => {
         if (!reply) return resolve()
         Object.assign(store.blobs, reply.blobs)
-        results.set(reply.file, reply.result)
+        results.set(transcriptKey(reply), reply.result)
         dispatch()
       })
       dispatch()

@@ -993,6 +993,7 @@ describe("review fixes", () => {
         const detail = await collect({ ...options, sessionId: id })
         expect(detail.sessions.map((s) => s.id)).toEqual([id])
         expect(byId(id, detail).turns.map((t) => t.prompt)).toEqual(byId(id).turns.map((t) => t.prompt))
+        expect(byId(id, detail).turns.map((t) => t.from)).toEqual(byId(id).turns.map((t) => t.from))
         expect(detail.edges).toEqual([])
       }),
     )
@@ -1016,11 +1017,27 @@ describe("review fixes", () => {
       "status",
       "2026-12-11 10:31:00",
     )
+    mailDb.prepare("insert into messages values (?, ?, ?, ?, ?, ?)").run(
+      "reply-to-items",
+      "orca_session_id:resumed",
+      "orca:items",
+      "reply",
+      "status",
+      "2026-12-11 10:44:00",
+    )
+    mailDb.exec("update dispatch_contexts set assignee_orca_session_id = 'resumed-worker'")
     mailDb.close()
     const sessionDb = new DatabaseSync(path.join(headers, "agent-session-domain.db"))
     sessionDb.prepare("insert into agent_session_records values (?, ?)").run(
       "resumed",
       record("resumed", "claude", { sessionId: ID.coordNative }, {
+        createdAt: FROM.getTime(),
+        updatedAt: TO.getTime(),
+      }),
+    )
+    sessionDb.prepare("insert into agent_session_records values (?, ?)").run(
+      "resumed-worker",
+      record("resumed-worker", "codex", { threadId: ID.workerThread }, {
         createdAt: FROM.getTime(),
         updatedAt: TO.getTime(),
       }),
@@ -1036,6 +1053,10 @@ describe("review fixes", () => {
       codexRoots: [path.join(root, "codex")],
       overview: true,
     }
+    const detail = await collect({ ...options, overview: false, sessionId: ID.coord })
+    expect(byId(ID.coord, detail).turns[1]?.from).toBe(ID.worker)
+    expect(detail.edges).toEqual([])
+    expect(detail.warnings).toEqual([])
     const overview = await collect(options)
     for (const id of ["ctx_1", "m1", "m3", `subagent:${ID.coord}->claude-sub:sub1`]) {
       const full = graph.edges.find((edge) => edge.id === id)
@@ -1053,6 +1074,10 @@ describe("review fixes", () => {
     expect(overview.edges.find((edge) => edge.id === "alias-mail")).toMatchObject({ from: ID.coord, to: ID.worker })
     expect(overview.edges.map((edge) => edge.id)).not.toContain("m4")
     expect(overview.blobs).toEqual({})
+    expect(byId("orca:items", overview)).toMatchObject({
+      startedAt: "2026-12-11T10:41:00Z",
+      endedAt: "2026-12-11T10:44:00Z",
+    })
     expect(byId("orca:items", overview).pendingDetails).toBeUndefined()
     expect(byId(ID.worker, overview)).toMatchObject({ parentId: ID.coord, role: "worker" })
     const restricted = await collect({ ...options, previewAccounts: new Set(["claude:default"] as const) })
@@ -1155,7 +1180,7 @@ describe("review fixes", () => {
     const future = writeRollout(new Date(TO.getTime() + 86_400_000))
     writeFileSync(
       path.join(codex, "session_index.jsonl"),
-      lines([{ id: recent.slice("codex:".length), thread_name: "Indexed task" }]),
+      "{malformed}\n" + lines([{ id: recent.slice("codex:".length), thread_name: "Indexed task" }]),
     )
     writeFileSync(
       path.join(projects, "sample", "sessions-index.json"),

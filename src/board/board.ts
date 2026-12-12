@@ -170,12 +170,6 @@ function pickDays(a: Day, b: Day): void {
 /** Live mode: collect the period on the server, without blob text. The old board stays until the new graph arrives. */
 async function load(p: Period, initial = false): Promise<void> {
   requestedPeriod = p
-  if (!initial) {
-    pendingSessionRequest?.controller.abort()
-    pendingSessionRequest = null
-    pendingSession = null
-    pendingSessionError = null
-  }
   const startView = { ...view }
   loading?.abort()
   const ctrl = new AbortController()

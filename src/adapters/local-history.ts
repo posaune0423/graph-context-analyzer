@@ -24,7 +24,7 @@ import {
   titleLookup,
   transcripts,
 } from "./native-history.ts"
-import { type ParseJob, readTranscripts } from "./parallel-reader.ts"
+import { type ParseJob, readTranscripts, transcriptKey } from "./parallel-reader.ts"
 
 export interface LocalSources {
   orcaDir: string
@@ -240,10 +240,11 @@ export async function collect(
         return existing
       }
       for (const message of db ? readOrca("mail", () => db.edges(o.from, o.to, true), []) : []) {
+        if (message.from === message.to) continue
         const from = endpoint(message.from)
         const to = endpoint(message.to)
-        const sender = !from && to && message.from === "orca:items" ? mailbox(message.at) : from
-        const receiver = !to && from && message.to === "orca:items" ? mailbox(message.at) : to
+        const sender = to && message.from === "orca:items" ? mailbox(message.at) : from
+        const receiver = from && message.to === "orca:items" ? mailbox(message.at) : to
         if (!sender || !receiver || sender === receiver) continue
         if (message.kind === "dispatch") {
           if (receiver.role === "chat") receiver.role = "worker"
@@ -279,7 +280,7 @@ export async function collect(
     ]
     const parsed = await readTranscripts(jobs, store, o.cacheDir)
     const read = (job: ParseJob): RawSession | null => {
-      const result = parsed.get(job.file)
+      const result = parsed.get(transcriptKey(job))
       if (typeof result === "string") {
         warnings.push(result)
         return null
@@ -356,6 +357,17 @@ export async function collect(
       }
     }
 
+    const address = db && o.sessionId === undefined ? readOrca("addresses", () => db.resolver(), () => null) : null
+    const resolvedHandles = new Map<string, string | null>()
+    const identities = new Map<string, string>()
+    if (o.sessionId !== undefined) {
+      for (const session of tracked) {
+        const native = `native:${session.provider}:${session.nativeId ?? session.id}`
+        const canonical = identities.get(native) ?? session.id
+        identities.set(native, canonical)
+        identities.set(session.id, canonical)
+      }
+    }
     const history: SessionHistory = {
       sessions,
       warnings,
@@ -368,9 +380,21 @@ export async function collect(
         subtitle: "item tracker mailbox",
       }]]),
       messageSource: "Orca",
-      resolveHandle: db && o.sessionId === undefined
-        ? readOrca("addresses", () => db.resolver(), () => null)
-        : () => null,
+      resolveHandle(handle): string | null {
+        if (address) return address(handle)
+        if (!db) return null
+        if (resolvedHandles.has(handle)) return resolvedHandles.get(handle) ?? null
+        const id = readOrca("addresses", () => db.resolver([handle])(handle), null)
+        let sender = id ? identities.get(id) ?? null : null
+        if (!sender && id?.startsWith("native:claude:")) {
+          const nativeId = id.slice("native:claude:".length)
+          const transcript = claude.get(nativeId)
+          if (transcript && mtime(transcript.file) >= since) sender = `claude:${nativeId}`
+        }
+        if (id === "orca:items") sender = id
+        resolvedHandles.set(handle, sender)
+        return sender
+      },
       *messages(): Iterable<HistoryMessage> {
         if (!db || o.sessionId !== undefined) return
         for (const { body, ...edge } of readOrca("mail", () => db.edges(o.from, o.to), [])) {

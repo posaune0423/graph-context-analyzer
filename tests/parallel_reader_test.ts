@@ -1,7 +1,7 @@
 import { assert } from "@std/assert"
 import { test } from "@std/testing/bdd"
 import { BlobStore } from "../src/lib/parts.ts"
-import { readTranscripts } from "../src/adapters/parallel-reader.ts"
+import { readTranscripts, transcriptKey } from "../src/adapters/parallel-reader.ts"
 import type { RawSession } from "../src/application/history.ts"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import os from "node:os"
@@ -53,9 +53,9 @@ test("parallel transcript reads preserve jobs, deduplicate shared blobs, and rem
     const store = new BlobStore()
     const first = await readTranscripts(jobs, store)
     assert(first.size === jobs.length, "every queued file should produce a result")
-    for (const { file } of jobs) {
-      const result = first.get(file)
-      assert(result && isSession(result), `expected parsed session for ${file}`)
+    for (const job of jobs) {
+      const result = first.get(transcriptKey(job))
+      assert(result && isSession(result), `expected parsed session for ${job.file}`)
       assert(
         result.base.some((part) => part.blob || part.items?.some((item) => item.blob)),
         "parsed context should reference stored blobs",
@@ -99,9 +99,28 @@ test("a missing file does not discard other jobs in the read pool", async () => 
     ]
     const results = await readTranscripts(jobs, new BlobStore())
     assert(results.size === jobs.length)
-    assert(typeof results.get(missing) === "string", "failed reads should be reported in their own result slot")
-    const goodResult = results.get(good)
+    assert(
+      typeof results.get(transcriptKey({ file: missing, provider: "claude" })) === "string",
+      "failed reads should be reported in their own result slot",
+    )
+    const goodResult = results.get(transcriptKey({ file: good, provider: "claude" }))
     assert(goodResult && isSession(goodResult), "other jobs should still be parsed after one read failure")
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("one path can be read by both providers in sequential and parallel collections", async () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "gta-provider-jobs-"))
+  try {
+    const file = path.join(root, "shared.jsonl")
+    writeFileSync(file, claudeTranscript("synthetic") + codexTranscript("synthetic"))
+    const jobs = [{ file, provider: "claude" as const }, { file, provider: "codex" as const }]
+    const batches = [jobs, [...jobs, ...jobs]]
+    for (const results of await Promise.all(batches.map((batch) => readTranscripts(batch, new BlobStore())))) {
+      assert(results.size === 2)
+      assert(new Set([...results.values()].filter(isSession).map((s) => s.provider)).size === 2)
+    }
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
