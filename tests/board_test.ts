@@ -13,6 +13,7 @@ import {
 } from "../src/lib/contract.ts"
 import { byPeriod, keepTarget } from "../src/board/filter.ts"
 import { viewSession } from "../src/board/model.ts"
+import { layout } from "../src/board/layout.ts"
 import { buildWorld, hitAt, moved, raise } from "../src/board/world.ts"
 import { type Card, ROW_H } from "../src/board/cards.ts"
 import { distance, type EdgeView, slice, visiblePart } from "../src/board/edges.ts"
@@ -76,6 +77,35 @@ const graph = (sessions: Session[], edges: Edge[] = []): Graph => ({
   warnings: [],
 })
 const prompt = (tokens: number): ContextPart[] => [{ kind: "prompt", label: "prompt", tokens, blob: null }]
+
+describe("child card placement", () => {
+  test("aligns with the recorded parent's earliest link and keeps input order for tied times", () => {
+    const boxes = ["parent", "sender", "child"].map((id, i) => ({
+      id,
+      startedAt: at(i),
+      parentId: id === "child" ? "parent" : null,
+      w: 100,
+      h: 100,
+    }))
+    for (const firstTurn of [0, null]) {
+      const positions = layout(
+        boxes,
+        [
+          { from: "sender", to: "child", fromTurn: 1, at: at(0) },
+          { from: "parent", to: "child", fromTurn: 4, at: at(2) },
+          { from: "parent", to: "child", fromTurn: firstTurn, at: at(1) },
+          { from: "parent", to: "child", fromTurn: 3, at: at(1) },
+        ],
+        (_, turn) => turn === null ? null : 10 + turn * 20,
+        1,
+      )
+      const parent = positions.get("parent")
+      const child = positions.get("child")
+      assert(parent && child)
+      expect(child.y - parent.y).toBe(firstTurn === null ? 0 : 10)
+    }
+  })
+})
 
 describe("card peak", () => {
   test("shows the window of the turn that peaked, not of the first measured turn", () => {

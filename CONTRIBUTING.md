@@ -21,6 +21,23 @@ handling, and the board. Use only synthetic data in `tests/fixtures/`.
 Never attach real transcripts, board exports, or screenshots of real data to an issue or pull request. Use the synthetic
 fixtures to reproduce bugs and capture screenshots.
 
+## Benchmark the board
+
+Install the matching Chromium Headless Shell once, then run the optional benchmark.
+
+```sh
+deno run -A npm:playwright-core@1.65.2 install --only-shell chromium
+deno task bench:board
+deno task bench:board --repeat=5 100 1000 5000 20000
+```
+
+The default runs 100 sessions once. Each synthetic session has ten turns. Eight accounts share the sessions, with three
+children per parent. Each run opens a fresh 1440 × 900 browser context at device pixel ratio 1 and loads the generated
+board over localhost. Each JSON line reports milliseconds from navigation to the first completed Canvas draw, the p95
+draw callback duration and frame interval across 32 pans at Fit and 100% zoom, and the time to restore all accounts.
+Startup excludes collection and HTML generation. Timings depend on machine load, browser and graphics hardware.
+The benchmark writes results to stdout and has no CI timing threshold.
+
 ## Open a pull request
 
 1. Create a branch from `main` and run `deno task check` before you push.
