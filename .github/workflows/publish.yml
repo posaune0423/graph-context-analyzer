@@ -44,4 +44,4 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - run: deno task npm:build
-      - run: npm publish ./dist/npm --access public
+      - run: npm publish ./dist/npm --access public --provenance
