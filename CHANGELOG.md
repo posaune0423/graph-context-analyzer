@@ -39,3 +39,5 @@
 ### Refactoring
 
 - Port gta to Deno
+
+Proof of automated changelog CI.
