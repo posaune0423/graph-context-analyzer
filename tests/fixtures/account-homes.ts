@@ -1,21 +1,22 @@
 import { DatabaseSync } from "node:sqlite"
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs"
 import path from "node:path"
+import type { Account } from "../../src/lib/contract.ts"
 
 export const accountRange = ["--from", "2026-12-11T10:00:00Z", "--to", "2026-12-11T12:00:00Z"]
 const at = "2026-12-11T10:05:00Z"
 
-function jsonl(file, entries) {
+function jsonl(file: string, entries: readonly unknown[]) {
   mkdirSync(path.dirname(file), { recursive: true })
   writeFileSync(file, entries.map((e) => JSON.stringify(e)).join("\n") + "\n")
 }
 
-export function accountHomes(home) {
+export function accountHomes(home: string) {
   const orca = path.join(home, "orca")
   const projects = path.join(home, ".claude", "projects")
   const profile = path.join(orca, "claude-profiles", "profile@example.invalid", "home")
   const alternate = path.join(home, ".codex-sandbox")
-  const claude = (id, title) =>
+  const claude = (id: string, title: string) =>
     jsonl(path.join(projects, "demo", `${id}.jsonl`), [
       { type: "user", timestamp: at, sessionId: id, message: { role: "user", content: title } },
     ])
@@ -24,7 +25,7 @@ export function accountHomes(home) {
   mkdirSync(profile, { recursive: true })
   symlinkSync(projects, path.join(profile, "projects"), "dir")
 
-  const codex = (root, dir, n, title) => {
+  const codex = (root: string, dir: "sessions" | "archived_sessions", n: number, title: string) => {
     const id = `10000000-0000-4000-8000-00000000000${n}`
     jsonl(path.join(root, dir, `rollout-2026-12-11T10-00-00-${id}.jsonl`), [
       { type: "session_meta", timestamp: at, payload: { id } },
@@ -57,6 +58,10 @@ export function accountHomes(home) {
   db.close()
 
   const config = path.join(home, "accounts.json")
-  writeFileSync(config, JSON.stringify({ ".codex-sandbox": "Sandbox", [path.relative(home, profile)]: "Lab" }))
+  const labels: Record<string, Account["label"]> = {
+    ".codex-sandbox": "Sandbox",
+    [path.relative(home, profile)]: "Lab",
+  }
+  writeFileSync(config, JSON.stringify(labels))
   return { orca, alternate, config }
 }

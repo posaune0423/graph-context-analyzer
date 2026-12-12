@@ -1,15 +1,17 @@
+import { assert } from "@std/assert"
 import { expect } from "@std/expect"
 import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { accountHomes, accountRange } from "./fixtures/account-homes.mjs"
+import type { Graph } from "../src/lib/contract.ts"
+import { accountHomes, accountRange } from "./fixtures/account-homes.ts"
 
 Deno.test("build attributes native and Orca sessions to accounts without repeating shared transcripts", () => {
   const home = mkdtempSync(path.join(os.tmpdir(), "gta-accounts-"))
   try {
     const { orca, alternate, config } = accountHomes(home)
     const json = path.join(home, "board.json")
-    const run = (...args) => {
+    const run = (...args: string[]): Graph => {
       const result = new Deno.Command(Deno.execPath(), {
         args: [
           "run",
@@ -37,7 +39,7 @@ Deno.test("build attributes native and Orca sessions to accounts without repeati
       return JSON.parse(readFileSync(json, "utf8"))
     }
     const graph = run()
-    const names = graph.sessions.map((s) => [s.title, s.account.label])
+    const names = graph.sessions.map((s) => [s.title, s.account?.label])
     expect(names.sort()).toEqual(
       [
         ["Shared Claude transcript", "claude:shared"],
@@ -48,7 +50,8 @@ Deno.test("build attributes native and Orca sessions to accounts without repeati
       ].sort(),
     )
     expect(JSON.stringify(graph.sessions.map((s) => s.account))).not.toContain("profile@example.invalid")
-    const chosen = graph.sessions.find((s) => s.title === "Review the account picker").account.id
+    const chosen = graph.sessions.find((s) => s.title === "Review the account picker")?.account?.id
+    assert(chosen, "The account picker session must have an account")
     const filtered = run("--account", chosen)
     expect(filtered.sessions.map((s) => s.title).sort()).toEqual(
       [

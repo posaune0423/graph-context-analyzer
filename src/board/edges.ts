@@ -113,7 +113,7 @@ export function samples(p: number[]): number[] {
 }
 
 /** Distance from a point to the curve, in world units. */
-export function distance(v: EdgeView, x: number, y: number): number {
+export function distance(v: Pick<EdgeView, "p">, x: number, y: number): number {
   const s = samples(v.p)
   let best = Infinity
   for (let i = 0; i + 3 < s.length; i += 2) {
