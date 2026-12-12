@@ -42,6 +42,49 @@ async function pan(page: Page) {
   })
 }
 
+/** Compare the panned overview with a fresh render at the same viewport, outside the timing samples. */
+async function checkOverviewPan(page: Page) {
+  await page.reload()
+  await page.locator('#canvas[data-level="far"]').waitFor()
+  const panBy = (deltaX: number) =>
+    page.evaluate(async (deltaX) => {
+      document.getElementById("board")!.dispatchEvent(
+        new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaX }),
+      )
+      await new Promise(requestAnimationFrame)
+    }, deltaX)
+  const thumbnail = () =>
+    page.locator("#canvas").evaluate((canvas: HTMLCanvasElement) => {
+      const small = document.createElement("canvas")
+      small.width = Math.ceil(canvas.width / 8)
+      small.height = Math.ceil(canvas.height / 8)
+      const ctx = small.getContext("2d")!
+      ctx.imageSmoothingQuality = "high"
+      ctx.drawImage(canvas, 0, 0, small.width, small.height)
+      return Array.from(ctx.getImageData(0, 0, small.width, small.height).data)
+    })
+  const size = page.viewportSize()!
+  const distance = size.width * 2
+  await panBy(32)
+  await panBy(distance)
+  const outside = await thumbnail()
+  await panBy(-distance)
+  const returned = await thumbnail()
+  ok(outside.some((v, i) => Math.abs(v - returned[i]) > 8), "Expected the graph to leave the viewport")
+  for (const expected of [returned, outside]) {
+    if (expected === outside) await panBy(distance)
+    for (const width of [size.width + 1, size.width]) {
+      await page.setViewportSize({ ...size, width })
+      await page.waitForFunction(
+        (w) => document.querySelector<HTMLCanvasElement>("#canvas")?.width === Math.round(w * devicePixelRatio),
+        width,
+      )
+    }
+    const fresh = await thumbnail()
+    ok(expected.every((v, i) => Math.abs(v - fresh[i]) <= 8), "Panned overview differs from a fresh redraw")
+  }
+}
+
 function hudCounts({ sessions, edges }: Graph): string {
   return `${sessions.length} session${sessions.length === 1 ? "" : "s"} · ${edges.length} edges`
 }
@@ -117,6 +160,7 @@ try {
               ...await measure(page, `http://127.0.0.1:${server.addr.port}/`, account, allCounts, accountCounts),
             }),
           )
+          if (run === 1 && sessions >= 1000) await checkOverviewPan(page)
         } finally {
           await page.close()
         }

@@ -7,7 +7,7 @@ import { type Day, endOf, startOf } from "./calendar.ts"
 import { BAR, type Card, CARD_W, HEAD_Y, type Level, levelOf, ROW_H, ROWS_Y, setExpanded } from "./cards.ts"
 import { BoardData } from "./data.ts"
 import { byId, h } from "./dom.ts"
-import { draw, type Scene } from "./draw.ts"
+import { draw, drawBackground, type Scene } from "./draw.ts"
 import { edgeStyle } from "./edges.ts"
 import {
   type AccountCount,
@@ -197,12 +197,81 @@ function toggleProvider(p: Provider, only: boolean) {
 
 type View = { x: number; y: number; k: number }
 const view: View = { x: 0, y: 0, k: 1 }
+const paintedView: View = { ...view } // pointer hits follow the pixels in the last completed frame
+const lastPan = { x: 0, y: 0 }
 let raf = 0
 let drawn: Level | null = null
 let pct = ""
 
+// A pan samples the original device pixels. A raster containing the whole graph can follow it anywhere.
+let overview: { ctx: CanvasRenderingContext2D; x: number; y: number; k: number; dpr: number; whole: boolean } | null =
+  null
+let panning = false
+
 const requestDraw = () => {
+  // A content-only repaint (e.g. hover) must not move a rounded row out from under the pointer.
+  if (overview?.k === view.k && lastPan.x === view.x && lastPan.y === view.y) {
+    view.x = paintedView.x
+    view.y = paintedView.y
+  }
+  overview = null
+  panning = false
   raf ||= requestAnimationFrame(frame)
+}
+
+function requestPan() {
+  panning = true
+  raf ||= requestAnimationFrame(frame)
+}
+
+function coversWorld(s: Scene) {
+  const { x, y, k } = s.view
+  // Include keyboard rings and the selected card's shadow beyond its body.
+  const margin = 4 + (s.selCard ? 48 * k : 0)
+  const inside = (b: ReturnType<typeof bounds>) =>
+    x + b.x0 * k >= margin && y + b.y0 * k >= margin &&
+    x + b.x1 * k <= s.w - margin && y + b.y1 * k <= s.h - margin
+  return inside(bounds(s.world)) && s.world.edgeViews.every((v) => inside(v.box))
+}
+
+function drawFrame(s: Scene): Level {
+  Object.assign(paintedView, s.view)
+  if (!panning || s.dragged || s.world.cards.size < 1000 || levelOf(s.view.k) !== "far") return draw(ctx, s)
+  const { x, y, k } = s.view
+  const { dpr } = s
+  // Bound the extra RGBA backing store to 32 MiB, shrinking the overscan on Retina displays.
+  const maxPixels = 8 * 1024 * 1024
+  if (canvas.width * canvas.height > maxPixels) return draw(ctx, s)
+  let pad = Math.ceil(128 * dpr)
+  while ((canvas.width + 2 * pad) * (canvas.height + 2 * pad) > maxPixels) pad = Math.floor(pad / 2)
+  const w = canvas.width + 2 * pad
+  const h = canvas.height + 2 * pad
+  if (
+    !overview || overview.ctx.canvas.width !== w || overview.ctx.canvas.height !== h || overview.dpr !== dpr ||
+    overview.k !== k ||
+    (!overview.whole && (Math.abs(x - overview.x) * dpr > pad || Math.abs(y - overview.y) * dpr > pad))
+  ) {
+    const raster = overview?.ctx ?? document.createElement("canvas").getContext("2d", { alpha: false })
+    if (!raster) return draw(ctx, s)
+    if (raster.canvas.width !== w) raster.canvas.width = w
+    if (raster.canvas.height !== h) raster.canvas.height = h
+    const region = { ...s, w: w / dpr, h: h / dpr, view: { x: x + pad / dpr, y: y + pad / dpr, k } }
+    draw(raster, region)
+    overview = { ctx: raster, x, y, k, dpr, whole: coversWorld(region) }
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  const dx = Math.round((x - overview.x) * dpr)
+  const dy = Math.round((y - overview.y) * dpr)
+  lastPan.x = x
+  lastPan.y = y
+  paintedView.x = overview.x + dx / dpr
+  paintedView.y = overview.y + dy / dpr
+  if (Math.abs(dx) > pad || Math.abs(dy) > pad) {
+    // Match the dot phase in the translated raster at its nearest device pixel.
+    drawBackground(ctx, { ...s, view: paintedView })
+  }
+  ctx.drawImage(overview.ctx.canvas, dx - pad, dy - pad)
+  return "far"
 }
 
 function frame(now: number) {
@@ -214,7 +283,7 @@ function frame(now: number) {
     canvas.width = Math.round(w * dpr)
     canvas.height = Math.round(hgt * dpr)
   }
-  const level = draw(ctx, scene(w, hgt, dpr))
+  const level = drawFrame(scene(w, hgt, dpr))
   // The level is on the element for tests and styles; it changes in the frame the scale crosses a threshold.
   if (level !== drawn) canvas.dataset.level = drawn = level
   const p = `${Math.round(view.k * 100)}%`
@@ -426,14 +495,18 @@ type Gesture = {
 }
 let gesture: Gesture | null = null
 
-const toWorld = (cx: number, cy: number) => ({ x: (cx - view.x) / view.k, y: (cy - view.y) / view.k })
+const toWorld = (cx: number, cy: number) => ({
+  x: (cx - paintedView.x) / paintedView.k,
+  y: (cy - paintedView.y) / paintedView.k,
+})
 function hitAtClient(cx: number, cy: number): Hit | null {
   const p = toWorld(cx, cy)
-  return hitAt(world, p.x, p.y, 6 / view.k)
+  return hitAt(world, p.x, p.y, 6 / paintedView.k)
 }
 
 board.addEventListener("pointerdown", (e) => {
   if (e.button !== 0 || gesture) return
+  if (focus) requestDraw()
   focus = null
   const hit = hitAtClient(e.clientX, e.clientY)
   const card = hit?.kind === "card" ? hit.card : null
@@ -451,6 +524,7 @@ board.addEventListener("pointermove", (e) => {
     g.moved = true
     document.body.classList.add("dragging")
     if (g.card) raise(world, g.card)
+    if (hover) requestDraw()
     hover = null
   }
   const dx = e.clientX - g.x
@@ -461,11 +535,12 @@ board.addEventListener("pointermove", (e) => {
     g.card.x += dx / view.k
     g.card.y += dy / view.k
     moved(world, g.card, false)
+    requestDraw()
   } else {
     view.x += dx
     view.y += dy
+    requestPan()
   }
-  requestDraw()
 })
 
 function endGesture(e: PointerEvent) {
@@ -518,6 +593,8 @@ board.addEventListener(
       anim = null
       view.x -= e.deltaX
       view.y -= e.deltaY
+      hideTip()
+      return requestPan()
     }
     hideTip()
     requestDraw()
@@ -774,7 +851,7 @@ document.addEventListener("pointermove", (e) => {
   const row = hit?.kind === "card" && hit.row !== null ? hit.card.rows[hit.row] : null
   if (hit?.kind !== "card" || row?.kind !== "turn") return hideTip()
   const t = hit.card.view.turns[row.pos]
-  const g = BAR[levelOf(view.k)]
+  const g = BAR[levelOf(paintedView.k)]
   const x = toWorld(e.clientX, e.clientY).x - hit.card.x - g.x
   if (x < 0 || x > g.w) return hideTip()
   barTip(e, t, x / ((t.total / hit.card.view.maxTotal) * g.w))
