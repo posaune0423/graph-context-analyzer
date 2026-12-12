@@ -1,0 +1,42 @@
+name: Bug report
+description: Report unexpected behavior in gta.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. Never paste real transcript content or attach real board exports or screenshots of real data.
+        Use [synthetic fixtures](https://github.com/posaune0423/graph-context-analyzer/tree/main/tests/fixtures) to reproduce the bug.
+  - type: input
+    id: version
+    attributes:
+      label: gta version
+      description: Run `gta --version` or `deno task gta --version` from a checkout.
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system and version
+    validations:
+      required: true
+  - type: input
+    id: harness
+    attributes:
+      label: Agent harness
+      description: Name the transcript source, such as Codex or Claude Code. Enter "None" if the bug is source-independent.
+    validations:
+      required: true
+  - type: input
+    id: command
+    attributes:
+      label: Command
+      description: Include the flags and replace any private paths or values.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Use synthetic data and describe what you expected and what happened.
+    validations:
+      required: true
