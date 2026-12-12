@@ -325,6 +325,7 @@ function fit(animate = true) {
   if (animate) return animateTo(to)
   anim = null
   Object.assign(view, to)
+  if (pinch) startPinch()
   requestDraw()
 }
 
