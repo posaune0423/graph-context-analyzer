@@ -5,8 +5,8 @@
   "exports": "./src/cli.ts",
   "tasks": {
     "gta": "deno run -A src/cli.ts",
-    "test": "deno test -A",
-    "check": "deno fmt --check && deno lint && deno check src/cli.ts src/board/board.ts scripts/*.ts && deno task test",
+    "test": "deno test -A tests/",
+    "check": "deno fmt --check && deno lint && deno check src/cli.ts src/board/board.ts scripts/*.ts tests/**/*.ts && deno task test",
     "lefthook": "deno run -A npm:lefthook@1.13.6",
     "hooks:install": "deno task lefthook install",
     "npm:build": "deno run -A scripts/build-npm.ts",
@@ -14,6 +14,7 @@
     "npm:smoke": "npm pack --dry-run ./dist/npm && deno run -A scripts/smoke-npm.ts"
   },
   "imports": {
+    "@std/assert": "jsr:@std/assert@^1.0.19",
     "@std/expect": "jsr:@std/expect@^1.0.0",
     "@std/testing/bdd": "jsr:@std/testing@^1.0.0/bdd",
     "@hono/node-server": "npm:@hono/node-server@2.1.11",

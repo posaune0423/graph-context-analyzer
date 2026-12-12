@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite"
 import { Buffer } from "node:buffer"
+import { assert } from "@std/assert"
 import { afterAll, beforeAll, describe, test } from "@std/testing/bdd"
 import { expect } from "@std/expect"
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
@@ -7,15 +8,18 @@ import { get } from "node:http"
 import os from "node:os"
 import path from "node:path"
 import process from "node:process"
+import { fileURLToPath } from "node:url"
+import type { ContextPart, Graph, Provider } from "../src/lib/contract.ts"
 import { collect } from "../src/lib/graph.ts"
 import { parseClaude } from "../src/lib/claude.ts"
 import { parseTime, range } from "../src/lib/cli.ts"
 import { TurnBuilder } from "../src/lib/raw.ts"
 import { parseCodex } from "../src/lib/codex.ts"
 import { BlobStore } from "../src/lib/parts.ts"
+import type { OrcaSession } from "../src/lib/orca.ts"
 import { renderBoard } from "../src/lib/render.ts"
 import { byPeriod, byProvider } from "../src/board/filter.ts"
-import { makeGraph } from "./fixtures/synthetic-graph.mjs"
+import { makeGraph } from "./fixtures/synthetic-graph.ts"
 // One coordinator bot (Claude) dispatches a Codex worker, runs a Claude subagent and gets the worker's report;
 // an Antigravity chat lives only in Orca's journal; an older chat falls outside the range.
 const ID = {
@@ -30,15 +34,20 @@ const ID = {
 const MASCOT = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><circle cx="4" cy="4" r="4"/></svg>'
 const FROM = new Date("2026-12-11T10:00:00Z")
 const TO = new Date("2026-12-11T12:00:00Z")
-const ms = (iso) => new Date(iso).getTime()
-let root
-let graph
-const byId = (id) => graph.sessions.find((s) => s.id === id)
-const jsonl = (file, entries) => {
-  mkdirSync(path.dirname(file), { recursive: true })
-  writeFileSync(file, `${entries.map((e) => JSON.stringify(e)).join("\n")}\n`)
+const ms = (iso: string) => new Date(iso).getTime()
+let root: string
+let graph: Graph
+const byId = (id: string, source = graph) => {
+  const session = source.sessions.find((s) => s.id === id)
+  assert(session, `Expected session ${id}`)
+  return session
 }
-const claudeUser = (at, content, extra = {}) => ({
+const lines = (entries: readonly unknown[]) => entries.map((e) => JSON.stringify(e)).join("\n")
+const jsonl = (file: string, entries: readonly unknown[]) => {
+  mkdirSync(path.dirname(file), { recursive: true })
+  writeFileSync(file, `${lines(entries)}\n`)
+}
+const claudeUser = (at: string, content: string | Record<string, unknown>[], extra: Record<string, unknown> = {}) => ({
   type: "user",
   timestamp: at,
   sessionId: ID.coordNative,
@@ -46,9 +55,9 @@ const claudeUser = (at, content, extra = {}) => ({
   ...extra,
 })
 const claudeAssistant = (
-  at,
-  id,
-  content,
+  at: string,
+  id: string,
+  content: Record<string, unknown>[],
   usage = { input_tokens: 10, cache_read_input_tokens: 1000, cache_creation_input_tokens: 200, output_tokens: 50 },
 ) => ({
   type: "assistant",
@@ -56,7 +65,7 @@ const claudeAssistant = (
   sessionId: ID.coordNative,
   message: { id, model: "claude-opus-5-5", content, usage },
 })
-function writeClaude(projects, botDir) {
+function writeClaude(projects: string, botDir: string) {
   const dir = path.join(projects, "-tmp-bot")
   jsonl(path.join(dir, `${ID.coordNative}.jsonl`), [
     {
@@ -159,7 +168,7 @@ function writeClaude(projects, botDir) {
   )
 }
 // A parent whose only turn is before the range, with a child that runs inside it.
-function writeOrphanChild(projects) {
+function writeOrphanChild(projects: string) {
   const parent = "cccccccc-0000-4000-8000-000000000007"
   const dir = path.join(projects, "-tmp-other")
   jsonl(path.join(dir, `${parent}.jsonl`), [
@@ -187,7 +196,7 @@ function writeOrphanChild(projects) {
 }
 
 // A Codex child of the worker that is still running: it never recorded task_complete.
-function writeCodexChild(sessions) {
+function writeCodexChild(sessions: string) {
   jsonl(path.join(sessions, "2026", "12", "11", `rollout-2026-12-11T19-20-00-${ID.codexChild}.jsonl`), [
     {
       timestamp: "2026-12-11T10:20:00Z",
@@ -219,8 +228,8 @@ function writeCodexChild(sessions) {
   ])
 }
 
-function writeCodex(sessions) {
-  const at = (s) => `2026-12-11T10:${s}Z`
+function writeCodex(sessions: string) {
+  const at = (s: string) => `2026-12-11T10:${s}Z`
   jsonl(path.join(sessions, "2026", "12", "11", `rollout-2026-12-11T19-10-00-${ID.workerThread}.jsonl`), [
     {
       timestamp: at("10:00"),
@@ -349,7 +358,16 @@ function writeCodex(sessions) {
     },
   ])
 }
-function record(id, provider, handle, extra) {
+function record(
+  id: string,
+  provider: Provider,
+  handle: Record<string, string>,
+  extra: Pick<OrcaSession, "createdAt" | "updatedAt"> & {
+    launchDirectory?: string
+    conversationName?: string
+    accountHome?: { path: string }
+  },
+) {
   return JSON.stringify({
     sessionId: id,
     provider,
@@ -358,7 +376,7 @@ function record(id, provider, handle, extra) {
     ...extra,
   })
 }
-function writeOrca(dir, botDir) {
+function writeOrca(dir: string, botDir: string) {
   mkdirSync(dir, { recursive: true })
   const s = new DatabaseSync(path.join(dir, "agent-session-domain.db"))
   s.exec("create table agent_session_records (session_id text primary key, record_json text not null)")
@@ -422,7 +440,7 @@ function writeOrca(dir, botDir) {
   const item = s.prepare(
     "insert into journal_items (session_id, epoch, item_id, kind, message_role, sequence, payload_json) values (?, 'e1', ?, ?, ?, ?, ?)",
   )
-  const blocks = (text) => [{ type: "text", text }]
+  const blocks = (text: string) => [{ type: "text", text }]
   item.run(
     ID.agy,
     "i1",
@@ -636,23 +654,24 @@ describe("collect", () => {
   test("reads Antigravity turns from Orca's journal", () => {
     const [turn] = byId(ID.agy).turns
     expect(byId(ID.agy).source).toBe("orca-journal")
-    expect(byId(ID.agy).account.label).toMatch(/^antigravity:profile-[a-f0-9]{12}$/)
+    expect(byId(ID.agy).account?.label).toMatch(/^antigravity:profile-[a-f0-9]{12}$/)
     expect(turn.prompt).toBe("translate the docs")
     expect(turn.tools).toEqual([{ name: "execute", count: 1 }])
     expect(turn.usage).toMatchObject({ peak: 25000, window: 1048576 })
     expect(turn.added.find((p) => p.kind === "tool-result")?.tokens).toBe(1000)
   })
   test("anchors dispatch and report edges to the turns that sent and received them", () => {
-    const edge = (kind) => graph.edges.find((e) => e.kind === kind)
-    expect(edge("dispatch")).toMatchObject({
+    const dispatch = graph.edges.find((e) => e.kind === "dispatch")
+    expect(dispatch).toMatchObject({
       from: ID.coord,
       to: ID.worker,
       fromTurn: 1,
       toTurn: 0,
       subject: "Feature X",
     })
-    expect(graph.blobs[edge("dispatch").blob]).toBe("Build feature X")
-    expect(edge("worker_done")).toMatchObject({
+    assert(dispatch?.blob != null, "The dispatch must point to its body")
+    expect(graph.blobs[dispatch.blob]).toBe("Build feature X")
+    expect(graph.edges.find((e) => e.kind === "worker_done")).toMatchObject({
       from: ID.worker,
       to: ID.coord,
       fromTurn: 0,
@@ -690,9 +709,10 @@ describe("collect", () => {
 })
 
 describe("renderBoard", () => {
-  const dataOf = (html) => {
+  const dataOf = (html: string): Graph => {
     const m = /<script type="application\/json" id="graph-data">([\s\S]*?)<\/script>/.exec(html)
-    return m && JSON.parse(m[1])
+    assert(m, "The board must include its graph data")
+    return JSON.parse(m[1])
   }
 
   test("inlines the graph so it round-trips, and transcript text cannot close the script tag", async () => {
@@ -707,7 +727,7 @@ describe("renderBoard", () => {
     expect(html).not.toContain('src="board.js"')
     expect(html).not.toContain('href="board.css"')
     for (const logo of ["claude.svg", "codex.svg", "antigravity.png", "opencode.svg"]) {
-      const bytes = readFileSync(path.join(import.meta.dirname, "..", "src", "board", "logos", logo))
+      const bytes = readFileSync(new URL(`../src/board/logos/${logo}`, import.meta.url))
       expect(html).toContain(bytes.toString("base64"))
     }
     expect(dataOf(html).sessions).toHaveLength(12)
@@ -715,8 +735,6 @@ describe("renderBoard", () => {
 })
 
 describe("turn previews", () => {
-  const lines = (entries) => entries.map((e) => JSON.stringify(e)).join("\n")
-
   test("a Codex child thread shows the task mail it was started with", () => {
     const s = parseCodex(
       "rollout-2026-12-11T19-00-00-01a00000-0000-7000-8000-000000000009.jsonl",
@@ -765,12 +783,12 @@ describe("turn previews", () => {
   })
 })
 
-function gtaCommand(args) {
+function gtaCommand(args: string[]) {
   return new Deno.Command(Deno.execPath(), {
     args: [
       "run",
       "-A",
-      path.join(import.meta.dirname, "..", "src", "cli.ts"),
+      fileURLToPath(new URL("../src/cli.ts", import.meta.url)),
       ...args,
       "--orca-dir",
       path.join(root, "orca"),
@@ -789,8 +807,8 @@ function gtaCommand(args) {
 }
 
 describe("gta serve", () => {
-  let proc
-  let base
+  let proc: Deno.ChildProcess | undefined
+  let base: string
 
   beforeAll(async () => {
     proc = gtaCommand(["serve", "--port", "0"]).spawn()
@@ -801,7 +819,9 @@ describe("gta serve", () => {
       if (done) throw new Error(`gta serve exited: ${out}`)
       out += new TextDecoder().decode(value)
     }
-    base = /board\s+(\S+)/.exec(out)[1]
+    const match = /board\s+(\S+)/.exec(out)
+    assert(match, "gta serve must print its board URL")
+    base = match[1]
   })
 
   afterAll(async () => {
@@ -813,10 +833,11 @@ describe("gta serve", () => {
 
   test("collects the period the board asks for", async () => {
     const res = await fetch(`${base}graph.json?from=${FROM.toISOString()}&to=${TO.toISOString()}`)
-    const g = await res.json()
+    const g: Graph = await res.json()
     expect(g.range).toEqual({ from: FROM.toISOString(), to: TO.toISOString() })
     expect(g.sessions.map((s) => s.id)).toContain(ID.coord)
-    const early = await (await fetch(`${base}graph.json?from=2026-12-11T09:00:00Z&to=2026-12-11T09:45:00Z`)).json()
+    const early: Graph = await (await fetch(`${base}graph.json?from=2026-12-11T09:00:00Z&to=2026-12-11T09:45:00Z`))
+      .json()
     expect(early.sessions.map((s) => s.id)).toEqual([ID.coord])
   })
 
@@ -826,16 +847,18 @@ describe("gta serve", () => {
     expect(html).toContain('"blobs":{}')
     const bad = await fetch(`${base}graph.json?from=yesterday-ish`)
     expect(bad.status).toBe(400)
-    expect((await bad.json()).error).toContain("yesterday-ish")
+    const body: { error: string } = await bad.json()
+    expect(body.error).toContain("yesterday-ish")
   })
 
   test("sends graphs without transcript text and serves each text on request", async () => {
     const q = `from=${FROM.toISOString()}&to=${TO.toISOString()}`
-    const full = await (await fetch(`${base}graph.json?${q}`)).json()
-    const light = await (await fetch(`${base}graph.json?${q}&blobs=0`)).json()
+    const full: Graph = await (await fetch(`${base}graph.json?${q}`)).json()
+    const light: Graph = await (await fetch(`${base}graph.json?${q}&blobs=0`)).json()
     expect(light.blobs).toEqual({})
     expect(light.sessions).toEqual(full.sessions)
-    const key = light.edges.find((e) => e.kind === "dispatch").blob
+    const key = light.edges.find((e) => e.kind === "dispatch")?.blob
+    assert(key != null, "The dispatch must point to its body")
     const text = await fetch(`${base}blob/${encodeURIComponent(key)}`)
     expect(text.headers.get("content-type")).toContain("text/plain")
     expect(await text.text()).toBe("Build feature X")
@@ -844,7 +867,7 @@ describe("gta serve", () => {
 
   test("refuses a request whose Host is not this loopback address", async () => {
     const port = new URL(base).port
-    const status = await new Promise((resolve, reject) => {
+    const status = await new Promise<number | undefined>((resolve, reject) => {
       get(`${base}graph.json`, { headers: { host: `attacker.example:${port}` } }, (res) => {
         res.resume()
         resolve(res.statusCode)
@@ -859,7 +882,7 @@ describe("board filters", () => {
   test("a period keeps the overlapping turns, counts the cut ones, and drops edges sent outside it", () => {
     expect(byPeriod(graph, graph.range)).toBe(graph)
     const cut = byPeriod(graph, { from: "2026-12-11T10:30:00Z", to: "2026-12-11T12:00:00Z" })
-    const coord = cut.sessions.find((s) => s.id === ID.coord)
+    const coord = byId(ID.coord, cut)
     expect(coord.turns.map((t) => t.index)).toEqual([2])
     expect(coord.turnsBefore).toBe(2)
     const ids = new Set(cut.sessions.map((s) => s.id))
@@ -880,8 +903,6 @@ describe("board filters", () => {
 })
 
 describe("review fixes", () => {
-  const lines = (entries) => entries.map((e) => JSON.stringify(e)).join("\n")
-
   test("a bot folder whose name is a prefix of another does not claim its sessions", () => {
     expect(byId(ID.coord).subtitle).toBe("Tech Lead")
   })
@@ -981,7 +1002,7 @@ describe("review fixes", () => {
 
   test("repeated injections fold only when their text matches", () => {
     const t = new TurnBuilder("2026-12-11T10:00:00Z")
-    const part = (blob) => ({ kind: "harness", label: "reminder", tokens: 5, blob })
+    const part = (blob: string): ContextPart => ({ kind: "harness", label: "reminder", tokens: 5, blob })
     t.added.push(part("a"), part("a"), part("b"))
     expect(t.build(() => null).added.map((p) => [p.label, p.blob])).toEqual([
       ["reminder ×2", "a"],
@@ -1033,8 +1054,6 @@ describe("review fixes", () => {
 })
 
 describe("second review round", () => {
-  const lines = (entries) => entries.map((e) => JSON.stringify(e)).join("\n")
-
   test("a Codex child that has not recorded finishing gets its spawn edge but no return", () => {
     const child = `codex:${ID.codexChild}`
     expect(graph.edges.filter((e) => e.from === child || e.to === child).map((e) => e.kind)).toEqual(["subagent"])
@@ -1042,7 +1061,7 @@ describe("second review round", () => {
 
   test("a Codex thread is finished only until it starts another turn", () => {
     const meta = { timestamp: "2026-12-11T10:00:00Z", type: "session_meta", payload: { id: "t" } }
-    const event = (at, type, turn) => ({
+    const event = (at: string, type: "task_started" | "task_complete", turn: string) => ({
       timestamp: `2026-12-11T${at}Z`,
       type: "event_msg",
       payload: { type, turn_id: turn },
@@ -1093,8 +1112,11 @@ describe("second review round", () => {
         if (done) throw new Error(`gta serve exited: ${out}`)
         out += new TextDecoder().decode(value)
       }
-      const base = /board\s+(\S+)/.exec(out)[1]
-      const key = graph.edges.find((e) => e.kind === "dispatch").blob
+      const match = /board\s+(\S+)/.exec(out)
+      assert(match, "gta serve must print its board URL")
+      const base = match[1]
+      const key = graph.edges.find((e) => e.kind === "dispatch")?.blob
+      assert(key != null, "The dispatch must point to its body")
       // A fresh server holds no text yet.
       expect((await fetch(`${base}blob/${encodeURIComponent(key)}`)).status).toBe(404)
       const res = await fetch(

@@ -1,17 +1,26 @@
 // The board's data rules, through the functions the canvas draws from: no DOM needed.
+import { assert } from "@std/assert"
 import { describe, test } from "@std/testing/bdd"
 import { expect } from "@std/expect"
-import { carryAfter } from "../src/lib/contract.ts"
+import {
+  carryAfter,
+  type ContextPart,
+  type Edge,
+  type Graph,
+  type Session,
+  type Turn,
+  type Usage,
+} from "../src/lib/contract.ts"
 import { byPeriod, keepTarget } from "../src/board/filter.ts"
 import { viewSession } from "../src/board/model.ts"
 import { buildWorld, hitAt, moved, raise } from "../src/board/world.ts"
-import { ROW_H } from "../src/board/cards.ts"
-import { distance, slice, visiblePart } from "../src/board/edges.ts"
-import { makeGraph } from "./fixtures/synthetic-graph.mjs"
+import { type Card, ROW_H } from "../src/board/cards.ts"
+import { distance, type EdgeView, slice, visiblePart } from "../src/board/edges.ts"
+import { makeGraph } from "./fixtures/synthetic-graph.ts"
 
 const T0 = Date.parse("2026-12-10T00:00:00.000Z")
-const at = (min) => new Date(T0 + min * 60_000).toISOString()
-const usage = (peak, window, after = peak) => ({
+const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
+const usage = (peak: number, window: Usage["window"], after = peak): Usage => ({
   requests: 1,
   peak,
   input: 10,
@@ -21,7 +30,11 @@ const usage = (peak, window, after = peak) => ({
   window,
   after,
 })
-const turn = (index, min, { usage: u = null, added = [], from = null } = {}) => ({
+const turn = (
+  index: number,
+  min: number,
+  { usage: u = null, added = [], from = null }: Partial<Pick<Turn, "usage" | "added" | "from">> = {},
+): Turn => ({
   index,
   startedAt: at(min),
   endedAt: at(min + 1),
@@ -32,7 +45,7 @@ const turn = (index, min, { usage: u = null, added = [], from = null } = {}) => 
   usage: u,
   added,
 })
-const session = (id, turns, extra = {}) => ({
+const session = (id: string, turns: [Turn, ...Turn[]], extra: Partial<Session> = {}): Session => ({
   id,
   provider: "claude",
   role: "chat",
@@ -42,7 +55,7 @@ const session = (id, turns, extra = {}) => ({
   cwd: null,
   model: "claude-opus-4-7",
   startedAt: turns[0].startedAt,
-  endedAt: turns.at(-1).endedAt,
+  endedAt: turns[turns.length - 1].endedAt,
   parentId: null,
   nativeId: null,
   source: null,
@@ -52,7 +65,7 @@ const session = (id, turns, extra = {}) => ({
   turns,
   ...extra,
 })
-const graph = (sessions, edges = []) => ({
+const graph = (sessions: Session[], edges: Edge[] = []): Graph => ({
   version: 1,
   range: { from: at(0), to: at(600) },
   generatedAt: at(600),
@@ -62,7 +75,7 @@ const graph = (sessions, edges = []) => ({
   images: {},
   warnings: [],
 })
-const prompt = (tokens) => [{ kind: "prompt", label: "prompt", tokens, blob: null }]
+const prompt = (tokens: number): ContextPart[] => [{ kind: "prompt", label: "prompt", tokens, blob: null }]
 
 describe("card peak", () => {
   test("shows the window of the turn that peaked, not of the first measured turn", () => {
@@ -117,6 +130,7 @@ describe("period cut", () => {
     let checked = 0
     for (const s of cut.sessions) {
       const full = g.sessions.find((x) => x.id === s.id)
+      assert(full, `Session ${s.id} must exist before the cut`)
       if (full.turns.length === s.turns.length) continue
       const offset = full.turns.findIndex((t) => t.index === s.turns[0].index)
       const want = viewSession(full).turns.slice(offset, offset + s.turns.length)
@@ -149,7 +163,7 @@ describe("board geometry", () => {
   // A parent dispatches to a child at its T2 and gets the result back at the same row: one pair of rows, both ways.
   const parent = session("p", [turn(0, 0), turn(1, 5), turn(2, 10)])
   const child = session("c", [turn(0, 6, { from: "p" })], { parentId: "p", role: "subagent" })
-  const edges = [
+  const edges: Edge[] = [
     { id: "go", kind: "subagent", from: "p", to: "c", fromTurn: 1, toTurn: 0, at: at(6), subject: "go", blob: null },
     {
       id: "back",
@@ -166,11 +180,16 @@ describe("board geometry", () => {
   const world = buildWorld(graph([parent, child], edges), 16 / 9)
   const p = world.cards.get("p")
   const c = world.cards.get("c")
-  const rowCentre = (card, i) => card.y + card.anchors.get(card.view.turns[i].turn.index)
+  assert(p && c, "Both sessions must have cards")
+  const rowCentre = (card: Card, i: number) => {
+    const anchor = card.anchors.get(card.view.turns[i].turn.index)
+    assert(anchor !== undefined, `Card ${card.view.s.id} must have an anchor for row ${i}`)
+    return card.y + anchor
+  }
 
   test("a point on a turn row hits that row; the header hits the card", () => {
     const hit = hitAt(world, p.x + 100, rowCentre(p, 2), 6)
-    expect(hit?.kind).toBe("card")
+    assert(hit?.kind === "card" && hit.row !== null, "The point must hit a card row")
     expect(p.rows[hit.row]).toEqual({ kind: "turn", pos: 2 })
     expect(hitAt(world, p.x + 100, p.y + 10, 6)).toEqual({ kind: "card", card: p, row: null })
     expect(hitAt(world, p.x - 500, p.y - 500, 6)).toBeNull()
@@ -179,6 +198,7 @@ describe("board geometry", () => {
   test("a card dragged to a new place is hit there before it is filed again", () => {
     const fresh = buildWorld(graph([parent, child], edges), 16 / 9)
     const card = fresh.cards.get("c")
+    assert(card, "The child session must have a card")
     raise(fresh, card)
     const [x, y] = [card.x - 5000, card.y - 5000]
     Object.assign(card, { x, y })
@@ -194,6 +214,7 @@ describe("board geometry", () => {
   test("edges joining the same two rows both ways run apart, each ending on its rows", () => {
     const go = world.edgeViewById.get("go")
     const back = world.edgeViewById.get("back")
+    assert(go && back, "Both edges must have views")
     const [gy0, gy1, by0, by1] = [go.p[1], go.p[7], back.p[1], back.p[7]]
     expect(Math.abs(gy0 - by1)).toBeGreaterThanOrEqual(4) // both touch p's T2 row, apart
     expect(Math.abs(gy1 - by0)).toBeGreaterThanOrEqual(4) // both touch c's T1 row, apart
@@ -203,14 +224,17 @@ describe("board geometry", () => {
         [by1, p, 1],
         [gy1, c, 0],
         [by0, c, 0],
-      ]
+      ] satisfies [number, Card, number][]
     ) {
       expect(Math.abs(y - rowCentre(card, i))).toBeLessThan(ROW_H / 2)
     }
     // Each is the nearest edge at its own midpoint, so both can be clicked.
     const mid = (
-      v,
-    ) => [(v.p[0] + 3 * v.p[2] + 3 * v.p[4] + v.p[6]) / 8, (v.p[1] + 3 * v.p[3] + 3 * v.p[5] + v.p[7]) / 8]
+      v: EdgeView,
+    ): [number, number] => [
+      (v.p[0] + 3 * v.p[2] + 3 * v.p[4] + v.p[6]) / 8,
+      (v.p[1] + 3 * v.p[3] + 3 * v.p[5] + v.p[7]) / 8,
+    ]
     expect(hitAt(world, ...mid(go), 3)).toEqual({ kind: "edge", v: go })
     expect(hitAt(world, ...mid(back), 3)).toEqual({ kind: "edge", v: back })
   })
@@ -220,7 +244,7 @@ describe("long dashed edges", () => {
   // A curve far taller than the screen, crossing it once.
   const q = [100, -50_000, 400, -50_000, -200, 50_000, 300, 50_000]
   const screen = { x0: 0, y0: 0, x1: 1440, y1: 900 }
-  const length = (c, steps = 20_000) => {
+  const length = (c: number[], steps = 20_000) => {
     let n = 0
     for (let i = 1; i <= steps; i++) {
       const p = point(c, (i - 1) / steps)
@@ -229,15 +253,16 @@ describe("long dashed edges", () => {
     }
     return n
   }
-  const point = (c, t) => {
+  const point = (c: number[], t: number): [number, number] => {
     const u = 1 - t
     const w = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t]
-    return [0, 1].map((i) => w[0] * c[i] + w[1] * c[2 + i] + w[2] * c[4 + i] + w[3] * c[6 + i])
+    const coordinate = (i: number) => w[0] * c[i] + w[1] * c[2 + i] + w[2] * c[4 + i] + w[3] * c[6 + i]
+    return [coordinate(0), coordinate(1)]
   }
 
   test("are cut to the part on screen, starting a whole number of dash periods along the curve", () => {
     const part = visiblePart(q, screen, 8)
-    expect(part).not.toBeNull()
+    assert(part, "The curve must cross the screen")
     expect(length(part)).toBeLessThan(length(q) / 20)
     // The cut starts on the curve, at a multiple of the period from its start.
     let best = Infinity

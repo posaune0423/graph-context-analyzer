@@ -286,6 +286,7 @@
   },
   "workspace": {
     "dependencies": [
+      "jsr:@std/assert@^1.0.19",
       "jsr:@std/expect@1",
       "jsr:@std/testing@1",
       "npm:@hono/node-server@2.1.11",

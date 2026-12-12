@@ -1,4 +1,5 @@
 import { Buffer } from "node:buffer"
+import type { ContextPart, Edge, EdgeKind, Graph, Provider, Role, Session, Usage } from "../../src/lib/contract.ts"
 import { BlobStore, cut, item, LIMITS, part, toolResultPart } from "../../src/lib/parts.ts"
 
 /** A stand-in bot picture: a plain circle, so the fixture carries no Orca artwork. */
@@ -11,7 +12,7 @@ const FROM = Date.parse("2026-12-10T00:00:00.000Z")
 const TO = FROM + 24 * 3600_000
 const SEC = 1000
 const MIN = 60 * SEC
-function mulberry32(seed) {
+function mulberry32(seed: number) {
   let a = seed >>> 0
   return () => {
     a = (a + 0x6d2b79f5) >>> 0
@@ -21,32 +22,35 @@ function mulberry32(seed) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296
   }
 }
-function hash32(text) {
+function hash32(text: string) {
   let h = 0x811c9dc5
   for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193)
   return h >>> 0
 }
 class Dice {
-  r
-  constructor(r) {
+  r: () => number
+  constructor(r: () => number) {
     this.r = r
   }
-  int(lo, hi) {
+  int(lo: number, hi: number) {
     return lo + Math.floor(this.r() * (hi - lo + 1))
   }
-  pick(xs) {
+  pick<T>(xs: readonly T[]): T {
     return xs[Math.floor(this.r() * xs.length)]
   }
-  chance(p) {
+  chance(p: number) {
     return this.r() < p
   }
-  weighted(table) {
-    const entries = Object.entries(table)
+  weighted<Key extends string>(table: Record<Key, number>): Key {
+    const entries: [Key, number][] = []
+    for (const key in table) {
+      if (Object.hasOwn(table, key)) entries.push([key, table[key]])
+    }
     let roll = this.r() * entries.reduce((s, [, w]) => s + w, 0)
     for (const [key, w] of entries) if ((roll -= w) < 0) return key
     return entries[entries.length - 1][0]
   }
-  hex(n) {
+  hex(n: number) {
     let out = ""
     while (out.length < n) out += Math.floor(this.r() * 16).toString(16)
     return out
@@ -62,9 +66,9 @@ const WORDS = (
   "export type value record field column row card panel zoom pan drag select focus theme color palette legend " +
   "scale axis range filter sort group merge split batch the a of to and in for with when then only never always"
 ).split(" ")
-const proseCache = new Map()
+const proseCache = new Map<string, string>()
 /** Filler text that depends only on the key, so the same key gives the same blob in every session. */
-function prose(key, chars) {
+function prose(key: string, chars: number) {
   const cacheKey = `${key}\u0000${chars}`
   const hit = proseCache.get(cacheKey)
   if (hit) return hit
@@ -259,24 +263,48 @@ const MODELS = {
   gemini: { name: "gemini-3-pro", window: null, usage: false },
   kimi: { name: "kimi-k2.5", window: null, usage: false },
 }
-export function makeGraph({ sessions = 12, seed = 1 } = {}) {
+
+type Pace = keyof typeof PACE
+type Model = (typeof MODELS)[keyof typeof MODELS]
+type DraftOptions =
+  & Pick<Session, "provider" | "role" | "title">
+  & Partial<Pick<Session, "subtitle" | "parentId" | "turnsBefore">>
+  & {
+    model: Model
+    cwd: string
+    persona?: string | null
+    start: number
+    turns: number
+    pace: Pace
+  }
+type Draft = {
+  s: Session
+  model: Model
+  pace: Pace
+  times: { start: number; end: number }[]
+  inbox: Map<number, Pick<Edge, "from" | "kind"> & { label: string; body: string }>
+  returns: Map<number, { tool: string; label: string; body: string }[]>
+}
+type Budget = { left: number }
+
+export function makeGraph({ sessions = 12, seed = 1 } = {}): Graph {
   const d = new Dice(mulberry32(seed))
   const store = new BlobStore()
-  const drafts = []
-  const edges = []
-  const fill = (template) =>
+  const drafts: Draft[] = []
+  const edges: Edge[] = []
+  const fill = (template: string) =>
     template
       .replaceAll("{file}", d.pick(FILES))
       .replaceAll("{module}", d.pick(MODULES))
       .replaceAll("{feature}", d.pick(FEATURES))
   // Base context. Shared pieces come from prose(key), so 500 sessions store each one once.
-  const baseCache = new Map()
-  const shared = (key, make) => {
+  const baseCache = new Map<string, ContextPart>()
+  const shared = (key: string, make: () => ContextPart) => {
     let p = baseCache.get(key)
     if (!p) baseCache.set(key, p = make())
     return p
   }
-  const systemPart = (provider) =>
+  const systemPart = (provider: Provider) =>
     shared(`system:${provider}`, () => {
       const sections = ["Tone and style", "Doing tasks", "Tool usage policy", "Code references", "Safety"]
       const size = provider === "codex" ? 5200 : provider === "claude" ? 3600 : 2400
@@ -288,7 +316,7 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}) {
         .sort((a, b) => b.tokens - a.tokens)
       return { ...part(store, "system", `${provider} system prompt`, text), items }
     })
-  const instructionsPart = (provider, cwd) =>
+  const instructionsPart = (provider: Provider, cwd: string) =>
     shared(`instructions:${provider}:${cwd}`, () => {
       const files = provider === "claude"
         ? ["~/.claude/CLAUDE.md", `${cwd}/CLAUDE.md`, "~/.claude/rules/pstack-models.md"]
@@ -300,13 +328,13 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}) {
       const items = files.map((f) => item(store, f, prose(f, 1200 + (hash32(f) % 9000))))
       return part(store, "instructions", "instruction files", null, { items })
     })
-  const skillsPart = (provider) =>
+  const skillsPart = (provider: Provider) =>
     shared(`skills:${provider}`, () => {
       const names = provider === "codex" ? SKILLS.slice(0, 31) : SKILLS
       const items = names.map((n) => item(store, n, `- ${n}: ${prose(`skill:${n}`, 180 + (hash32(n) % 520))}`))
       return part(store, "skills", `${names.length} skills`, null, { items })
     })
-  const toolsPart = (provider) =>
+  const toolsPart = (provider: Provider) =>
     shared(`tools:${provider}`, () => {
       const names = provider === "codex" ? CODEX_TOOLS : provider === "claude" ? CLAUDE_TOOLS : CODEX_TOOLS.slice(0, 8)
       const items = names.map((n) =>
@@ -314,22 +342,22 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}) {
       )
       return part(store, "tools", `${names.length} tools`, null, { items })
     })
-  const mcpPart = (servers) =>
+  const mcpPart = (servers: (keyof typeof MCP_SERVERS)[]) =>
     shared(`mcp:${servers.join(",")}`, () => {
       const items = servers.map((n) => item(store, n, prose(`mcp:${n}`, MCP_SERVERS[n])))
       return part(store, "mcp", `${servers.length} MCP servers`, null, { items })
     })
-  const personaPart = (label) =>
+  const personaPart = (label: string) =>
     shared(
       `persona:${label}`,
       () => part(store, "persona", label, prose(`persona:${label}`, 1500 + (hash32(label) % 5000))),
     )
-  const memoryPart = (cwd) =>
+  const memoryPart = (cwd: string) =>
     shared(
       `memory:${cwd}`,
       () => part(store, "memory", "MEMORY.md", prose(`memory:${cwd}`, 900 + (hash32(cwd) % 2400))),
     )
-  function baseFor(provider, role, cwd, persona, start) {
+  function baseFor(provider: Provider, role: Role, cwd: string, persona: string | null, start: number) {
     const base = [systemPart(provider)]
     if (persona) base.push(personaPart(persona))
     base.push(instructionsPart(provider, cwd))
@@ -348,7 +376,7 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}) {
     }
     return base
   }
-  function draft(o) {
+  function draft(o: DraftOptions): Draft {
     const native = o.provider === "codex" ? `019b${d.hex(4)}-${d.hex(4)}-7${d.hex(3)}-${d.hex(12)}` : d.uuid()
     const tracked = o.role === "chat" || o.role === "bot" || o.role === "worker" || o.role === "system"
     const id = tracked ? `orca-${d.hex(10)}` : `${o.provider}:${native}`
@@ -373,7 +401,7 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}) {
       times.push({ start: t, end })
       t = end + d.int(p.gap[0], p.gap[1])
     }
-    const s = {
+    const s: Session = {
       id,
       provider: o.provider,
       role: o.role,
@@ -392,16 +420,24 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}) {
       base: o.role === "system" ? [] : baseFor(o.provider, o.role, o.cwd, o.persona ?? null, times[0].start),
       turns: [],
     }
-    const dr = { s, model: o.model, pace: o.pace, times, inbox: new Map(), returns: new Map() }
+    const dr: Draft = { s, model: o.model, pace: o.pace, times, inbox: new Map(), returns: new Map() }
     drafts.push(dr)
     return dr
   }
   /** First turn at or after `at` that no other agent has claimed yet. */
-  function freeTurn(dr, at, min = 0) {
+  function freeTurn(dr: Draft, at: number, min = 0) {
     for (let i = min; i < dr.times.length; i++) if (dr.times[i].start >= at && !dr.inbox.has(i)) return i
     return null
   }
-  function send(kind, a, ai, b, bi, subject, body) {
+  function send(
+    kind: EdgeKind,
+    a: Draft,
+    ai: number | null,
+    b: Draft,
+    bi: number | null,
+    subject: string,
+    body: string,
+  ) {
     // A message that starts a turn lands just before it; a returned result or an unanswered one, when the sender stops.
     const at = bi !== null && kind !== "subagent_done"
       ? b.times[bi].start - SEC
@@ -429,7 +465,7 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}) {
       b.inbox.set(bi, { from: a.s.id, kind, label: `${kind} from ${a.s.title}`, body })
     }
   }
-  function spawnSubagents(parent, count, budget) {
+  function spawnSubagents(parent: Draft, count: number, budget: Budget) {
     for (let k = 0; k < count && budget.left > 0 && parent.times.length > 1; k++) {
       const j = d.int(0, parent.times.length - 2)
       const codex = parent.s.provider === "codex"
@@ -461,8 +497,8 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}) {
       send("subagent_done", sub, sub.times.length - 1, parent, j, `${type} finished`, fill(d.pick(REPLIES)))
     }
   }
-  let systemBox = null
-  function coordinator(budget, first) {
+  let systemBox: Draft | null = null
+  function coordinator(budget: Budget, first: boolean) {
     const cwd = d.pick(REPOS)
     const slug = first ? "release-captain" : d.pick(BOT_SLUGS)
     const long = first || d.chance(0.4)
@@ -573,7 +609,7 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}) {
     }
     systemBox = null
   }
-  function botPair(budget) {
+  function botPair(budget: Budget) {
     if (budget.left < 2) return isolated(budget)
     const cwd = d.pick(REPOS)
     const [sa, sb] = [d.pick(BOT_SLUGS), d.pick(BOT_SLUGS)]
@@ -604,7 +640,7 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}) {
       pace: "bot",
     })
     budget.left -= 2
-    const pairs = [
+    const pairs: [Draft, Draft, EdgeKind][] = [
       [a, b, "question"],
       [b, a, "handoff"],
       [b, a, "question"],
@@ -626,7 +662,7 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}) {
       cursor = ti === null ? cursor : to.times[ti].end
     }
   }
-  function chatWithSubagents(budget) {
+  function chatWithSubagents(budget: Budget) {
     const chat = draft({
       provider: "claude",
       role: "chat",
@@ -641,7 +677,7 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}) {
     spawnSubagents(chat, d.int(1, 3), budget)
   }
   let isolatedCount = 0
-  function isolated(budget) {
+  function isolated(budget: Budget) {
     const n = isolatedCount++
     const provider = n === 0
       ? "antigravity"
@@ -686,7 +722,7 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}) {
     else isolated(budget)
   }
   // Turns are filled last, once every message and returned result has found its turn.
-  const toolNames = (dr) => {
+  const toolNames = (dr: Draft): Record<string, number> => {
     const p = dr.s.provider
     if (p === "codex") return { shell: 50, apply_patch: 20, update_plan: 6, web_search: 2, mcp__orca__send: 2 }
     if (p === "claude") {
@@ -707,7 +743,7 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}) {
     }
     return { run_shell_command: 40, read_file: 35, edit: 20, web_fetch: 5 }
   }
-  function callResult(tool) {
+  function callResult(tool: string) {
     const target = /read|Read|Edit|Write|apply_patch|edit/.test(tool)
       ? d.pick(FILES)
       : /Grep|Glob/.test(tool)
@@ -728,7 +764,7 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}) {
       tokens: Math.ceil(full / 4),
     })
   }
-  function finalize(dr) {
+  function finalize(dr: Draft) {
     const s = dr.s
     let context = s.base.reduce((sum, p) => sum + p.tokens, 0)
     const hidden = s.turnsBefore * d.int(1500, 4000)
@@ -736,11 +772,11 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}) {
     s.turns = dr.times.map((t, i) => {
       const inbound = dr.inbox.get(i)
       const text = inbound?.body ?? (s.role === "system" ? "" : fill(d.pick(PERSON_PROMPTS)))
-      const added = []
+      const added: ContextPart[] = []
       if (inbound) added.push(part(store, "message", inbound.label, text, { limit: LIMITS.prompt }))
       else if (text) added.push(part(store, "prompt", "prompt", text, { limit: LIMITS.prompt }))
       const results = []
-      const counts = new Map()
+      const counts = new Map<string, number>()
       if (s.role !== "system") {
         const heavy = d.chance(0.06)
         const calls = s.role === "bot" ? d.int(0, 4) : heavy ? d.int(18, 30) : d.int(0, s.role === "subagent" ? 12 : 8)
@@ -774,7 +810,7 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}) {
       if (s.provider === "claude" && d.chance(0.12)) {
         added.push(part(store, "harness", "system-reminder", prose(`reminder:${i % 5}`, 400)))
       }
-      let usage = null
+      let usage: Usage | null = null
       if (dr.model.usage && s.role !== "system" && !d.chance(0.02)) {
         const output = d.int(120, 5200)
         added.push({ kind: "output", label: "model output", tokens: output, blob: null })
