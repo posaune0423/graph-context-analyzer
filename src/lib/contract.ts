@@ -1,6 +1,9 @@
 // The graph the collector writes and the board reads. Both sides depend on this file only.
 
-export type Provider = "claude" | "codex" | "antigravity" | "opencode" | "cursor" | "copilot" | "orca"
+export type KnownProvider = "claude" | "codex" | "antigravity" | "opencode" | "cursor" | "copilot" | "orca"
+
+/** Orca can record sessions from providers with no built-in graph mark. */
+export type Provider = string
 
 export type AccountId = `${Provider}:${string}`
 export type Account = { id: AccountId; label: string }
@@ -140,7 +143,7 @@ export function carryAfter(carried: number, baseTokens: number, turn: Pick<Turn,
   return carried + turn.added.reduce((n, p) => n + p.tokens, 0)
 }
 
-const CJK = /[　-鿿가-힯＀-￯]/gu
+const CJK = /[\u3000-\u9fff\uac00-\ud7af\uff00-\uffef]/gu
 
 /** Rough token count: one per CJK character, one per four other characters. */
 export function estimateTokens(text: string | null | undefined): number {

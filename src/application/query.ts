@@ -1,7 +1,8 @@
+import type { AccountId } from "../lib/contract.ts"
 import type { Period } from "./history.ts"
 import { isAccountId } from "../lib/account-filter.ts"
 
-export function accountSelection(values: string[]) {
+export function accountSelection(values: string[]): Set<AccountId> {
   const ids = values.filter(isAccountId)
   if (ids.length !== values.length) throw new Error("--account requires an account ID from the board")
   return new Set(ids)

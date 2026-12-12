@@ -8,9 +8,9 @@ const pad = (n: number) => String(n).padStart(2, "0")
 export const dayOf = (d: Date): Day => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 const parts = (day: Day) => day.split("-").map(Number) as [number, number, number]
 /** Local midnight at the start of the day. */
-export const startOf = (day: Day) => new Date(parts(day)[0], parts(day)[1] - 1, parts(day)[2])
+export const startOf = (day: Day): Date => new Date(parts(day)[0], parts(day)[1] - 1, parts(day)[2])
 /** The day's last millisecond, local time. */
-export const endOf = (day: Day) => new Date(parts(day)[0], parts(day)[1] - 1, parts(day)[2], 23, 59, 59, 999)
+export const endOf = (day: Day): Date => new Date(parts(day)[0], parts(day)[1] - 1, parts(day)[2], 23, 59, 59, 999)
 
 export type CalendarOpts = {
   start: Day
@@ -23,7 +23,7 @@ export type CalendarOpts = {
 const monthName = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "long" })
 const weekday = new Intl.DateTimeFormat(undefined, { weekday: "narrow" })
 
-export function calendar(el: HTMLElement, opts: CalendarOpts) {
+export function calendar(el: HTMLElement, opts: CalendarOpts): void {
   const [y, m] = parts(opts.end)
   let month = new Date(y, m - 1, 1)
   let first: Day | null = null // the end picked first, waiting for the other
@@ -32,13 +32,13 @@ export function calendar(el: HTMLElement, opts: CalendarOpts) {
   const allowed = (d: Day) => (!opts.min || d >= opts.min) && (!opts.max || d <= opts.max)
   const monthKey = (d: Date) => dayOf(d).slice(0, 7)
 
-  function render() {
+  function render(): void {
     const prev = new Date(month.getFullYear(), month.getMonth() - 1, 1)
     const next = new Date(month.getFullYear(), month.getMonth() + 1, 1)
     const nav = (dir: number, label: string, can: boolean) => {
-      const b = h("button", "cal-nav", dir < 0 ? "‹" : "›")
+      const b = h("button", "cal-nav", dir < 0 ? "\u2039" : "\u203a")
       b.type = "button"
-      b.dataset.nav = String(dir)
+      b.dataset["nav"] = String(dir)
       b.disabled = !can
       b.setAttribute("aria-label", label)
       return b
@@ -66,7 +66,7 @@ export function calendar(el: HTMLElement, opts: CalendarOpts) {
       if (day === today) cls.push("today")
       const b = h("button", cls.join(" "), String(d))
       b.type = "button"
-      b.dataset.day = day
+      b.dataset["day"] = day
       b.disabled = !allowed(day)
       grid.append(b)
     }
@@ -76,17 +76,17 @@ export function calendar(el: HTMLElement, opts: CalendarOpts) {
   el.onclick = (e) => {
     const b = (e.target as Element).closest<HTMLButtonElement>("button")
     if (!b || b.disabled) return
-    if (b.dataset.nav) {
-      month = new Date(month.getFullYear(), month.getMonth() + Number(b.dataset.nav), 1)
-    } else if (b.dataset.day) {
-      const day = b.dataset.day
+    if (b.dataset["nav"]) {
+      month = new Date(month.getFullYear(), month.getMonth() + Number(b.dataset["nav"]), 1)
+    } else if (b.dataset["day"]) {
+      const day = b.dataset["day"]
       if (first === null) first = day
       else return opts.onPick(first < day ? first : day, first < day ? day : first)
     }
     render()
   }
   el.onpointerover = (e) => {
-    const day = (e.target as HTMLElement).dataset?.day
+    const day = (e.target as HTMLElement).dataset?.["day"]
     if (!first || !day || day === hover) return
     hover = day
     render()

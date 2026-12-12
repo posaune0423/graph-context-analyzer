@@ -1,4 +1,3 @@
-// deno-lint-ignore-file no-explicit-any
 // Orca's own stores: agent-session-domain.db (sessions + normalized journal) and orchestration.db (mail, dispatches).
 import { existsSync } from "node:fs"
 import path from "node:path"
@@ -7,9 +6,24 @@ import type { EdgeKind, Provider } from "../lib/contract.ts"
 import type { RawSession } from "../application/history.ts"
 import { BlobStore, item, part, toolResultPart } from "../lib/parts.ts"
 import { cut, LIMITS } from "../lib/text.ts"
-import { blockText, parseFromHeader, promptPart, promptPreview, summarizeInput, TurnBuilder } from "./transcript.ts"
+import {
+  blockText,
+  numberValue,
+  parseFromHeader,
+  promptPart,
+  promptPreview,
+  record,
+  records,
+  summarizeInput,
+  textValue,
+  TurnBuilder,
+} from "./transcript.ts"
 
-type Row = Record<string, any>
+function requiredText(row: Record<string, unknown>, column: string): string {
+  const value = textValue(row[column])
+  if (value === undefined) throw new Error(`Missing text in Orca column ${column}`)
+  return value
+}
 
 export type OrcaSession = {
   id: string
@@ -33,8 +47,7 @@ export type RawEdge = {
   body: string
 }
 
-const PROVIDERS: Record<string, Provider> = { opencode2: "opencode", opencode: "opencode" }
-const MAIL_KINDS = new Set<EdgeKind>([
+const MAIL_KINDS = [
   "worker_done",
   "status",
   "question",
@@ -42,7 +55,7 @@ const MAIL_KINDS = new Set<EdgeKind>([
   "escalation",
   "merge_ready",
   "decision_gate",
-])
+] as const satisfies readonly EdgeKind[]
 
 /** SQLite's datetime('now') text is UTC without a zone; ISO strings pass through. */
 export function sqlTime(value: string): string {
@@ -77,38 +90,42 @@ export class Orca {
            and json_extract(record_json, '$.updatedAt') >= ?1
            and json_extract(record_json, '$.createdAt') <= ?2`,
       )
-      .all(from.getTime(), to.getTime()) as Row[]
-    return rows.map((r) => {
-      const rec = JSON.parse(r.record_json)
-      const handle = rec.providerHandleChain?.at(-1)?.handle ?? {}
-      const workspace: string = rec.location?.workspaceId ?? ""
-      return {
-        id: r.session_id,
-        provider: PROVIDERS[rec.provider] ?? rec.provider,
-        nativeId: handle.sessionId ?? handle.threadId ?? handle.nativeId ?? null,
-        accountHome: typeof rec.accountHome?.path === "string" && rec.accountHome.path ? rec.accountHome.path : null,
-        cwd: rec.launchDirectory ?? (workspace.includes("::") ? workspace.split("::")[1] : null),
-        title: rec.conversationName ?? null,
-        model: rec.options?.model ?? null,
-        createdAt: rec.createdAt,
-        updatedAt: rec.updatedAt,
-      }
+      .all(from.getTime(), to.getTime())
+    return rows.flatMap((r) => {
+      const rec = record(JSON.parse(requiredText(r, "record_json")))
+      const provider = rec["provider"] === "opencode2" ? "opencode" : textValue(rec["provider"])
+      const createdAt = numberValue(rec["createdAt"])
+      const updatedAt = numberValue(rec["updatedAt"])
+      if (provider === undefined || createdAt === undefined || updatedAt === undefined) return []
+      const handle = record(records(rec["providerHandleChain"]).at(-1)?.["handle"])
+      const workspace = textValue(record(rec["location"])["workspaceId"]) ?? ""
+      const accountHome = textValue(record(rec["accountHome"])["path"]) || null
+      return [{
+        id: requiredText(r, "session_id"),
+        provider,
+        nativeId: textValue(handle["sessionId"] ?? handle["threadId"] ?? handle["nativeId"]) ?? null,
+        accountHome,
+        cwd: textValue(rec["launchDirectory"]) ?? workspace.split("::")[1] ?? null,
+        title: textValue(rec["conversationName"]) ?? null,
+        model: textValue(record(rec["options"])["model"]) ?? null,
+        createdAt,
+        updatedAt,
+      }]
     })
   }
 
   /** Turns from Orca's normalized journal, for providers whose own transcript this skill cannot read. */
   journalSession(s: OrcaSession, store: BlobStore): RawSession | null {
     if (!this.sessions) return null
-    const epoch = (
-      this.sessions.prepare("select epoch from journal_chat_state where session_id = ?").get(s.id) as Row | null
-    )?.epoch
+    const epoch = this.sessions.prepare("select epoch from journal_chat_state where session_id = ?").get(s.id)
+      ?.["epoch"]
     const items = this.sessions
       .prepare(
         `select kind, message_role, payload_json from journal_items
          where session_id = ?1 and (?2 is null or epoch = ?2) and hidden = 0 and root = 1
          order by sequence, sequence_index, ordinal`,
       )
-      .all(s.id, epoch ?? null) as Row[]
+      .all(s.id, epoch ?? null)
     if (!items.length) return null
     const done: ReturnType<TurnBuilder["build"]>[] = []
     let turn: TurnBuilder | null = null
@@ -116,50 +133,54 @@ export class Orca {
       ms ? new Date(ms).toISOString() : (turn?.endedAt ?? new Date(s.createdAt).toISOString())
     const current = (at: string) => (turn ??= new TurnBuilder(at))
     for (const row of items) {
-      const payload = JSON.parse(row.payload_json)
-      const body = payload.body ?? {}
-      const at = iso(payload.observedAt)
-      const startsTurn = row.kind === "message" && row.message_role === "user"
+      const payload = record(JSON.parse(requiredText(row, "payload_json")))
+      const body = record(payload["body"])
+      const at = iso(numberValue(payload["observedAt"]))
+      const startsTurn = row["kind"] === "message" && row["message_role"] === "user"
       // A new prompt ends the previous turn; its time must not stretch that turn.
       if (!startsTurn) turn?.touch(at)
       if (startsTurn) {
-        const text = blockText(body.blocks)
+        const text = blockText(body["blocks"])
         if (turn) done.push(turn.build(toolResultPart))
         turn = new TurnBuilder(at)
         const from = parseFromHeader(text)
         turn.prompt = promptPreview(text)
         turn.fromHandle = from?.handle ?? null
         turn.added.push(promptPart(store, text))
-      } else if (row.kind === "message" && row.message_role === "assistant") {
-        const text = blockText(body.blocks)
+      } else if (row["kind"] === "message" && row["message_role"] === "assistant") {
+        const text = blockText(body["blocks"])
         if (text.trim()) current(at).reply = cut(text, LIMITS.reply)
-      } else if (row.kind === "message" && row.message_role === "system") {
-        const text = blockText(body.blocks)
+      } else if (row["kind"] === "message" && row["message_role"] === "system") {
+        const text = blockText(body["blocks"])
         if (text.trim()) current(at).added.push(part(store, "harness", cut(text, 50), text, { limit: LIMITS.item }))
-      } else if (row.kind === "tool-call") {
+      } else if (row["kind"] === "tool-call") {
         const t = current(at)
-        const name = body.name ?? body.toolName ?? "tool"
+        const name = textValue(body["name"] ?? body["toolName"]) ?? "tool"
         t.tool(name)
-        const out = body.output ?? {}
-        const bytes = typeof out.byteLength === "number" ? out.byteLength : String(out.head ?? "").length
+        const out = record(body["output"])
+        const bytes = typeof out["byteLength"] === "number" ? out["byteLength"] : String(out["head"] ?? "").length
         t.results.push(
-          item(store, summarizeInput(name, body.input), String(out.head ?? ""), {
+          item(store, summarizeInput(name, body["input"]), String(out["head"] ?? ""), {
             limit: LIMITS.result,
             tokens: Math.ceil(bytes / 4),
           }),
         )
-      } else if (row.kind === "turn") {
-        const t = current(iso(body.startedAt))
-        if (body.startedAt) t.startedAt = iso(body.startedAt)
-        t.touch(body.completedAt ? iso(body.completedAt) : undefined)
-        const u = body.contextUsage?.used?.usage
-        t.window = body.contextUsage?.window?.tokens ?? t.window
-        if (u) {
-          t.call(payload.itemId ?? at, {
-            input: u.inputTokens ?? 0,
-            cacheRead: u.cacheReadInputTokens ?? 0,
-            cacheWrite: u.cacheCreationInputTokens ?? 0,
-            output: u.outputTokens ?? 0,
+      } else if (row["kind"] === "turn") {
+        const started = numberValue(body["startedAt"])
+        const completed = numberValue(body["completedAt"])
+        const t = current(iso(started))
+        if (started) t.startedAt = iso(started)
+        t.touch(completed ? iso(completed) : undefined)
+        const context = record(body["contextUsage"])
+        const usage = record(context["used"])["usage"]
+        t.window = numberValue(record(context["window"])["tokens"]) ?? t.window
+        if (usage) {
+          const u = record(usage)
+          t.call(textValue(payload["itemId"]) ?? at, {
+            input: numberValue(u["inputTokens"]) ?? 0,
+            cacheRead: numberValue(u["cacheReadInputTokens"]) ?? 0,
+            cacheWrite: numberValue(u["cacheCreationInputTokens"]) ?? 0,
+            output: numberValue(u["outputTokens"]) ?? 0,
           })
         }
       }
@@ -186,7 +207,7 @@ export class Orca {
     const db = this.orchestration
     if (!db) return []
     const resolve = this.resolver()
-    const range = [from.toISOString(), to.toISOString()]
+    const range = [from.toISOString(), to.toISOString()] as const
     const out: RawEdge[] = []
     const dispatches = db
       .prepare(
@@ -197,17 +218,18 @@ export class Orca {
          left join tasks t on t.id = d.task_id
          where julianday(d.created_at) between julianday(?1) and julianday(?2)`,
       )
-      .all(range[0], range[1]) as Row[]
+      .all(range[0], range[1])
     for (const d of dispatches) {
-      const parent = d.creator_dispatch_id ? resolve(`dispatch:${d.creator_dispatch_id}`) : null
+      const parent = d["creator_dispatch_id"] ? resolve(`dispatch:${d["creator_dispatch_id"]}`) : null
+      const assignee = textValue(d["assignee_handle"])
       out.push({
-        id: d.id,
+        id: requiredText(d, "id"),
         kind: "dispatch",
-        from: d.creator_orca_session_id ?? parent ?? d.coordinator_orca_session_id ?? null,
-        to: d.assignee_orca_session_id ?? (d.assignee_handle ? resolve(d.assignee_handle) : null),
-        at: sqlTime(d.created_at),
-        subject: d.task_title ?? d.display_name ?? "dispatch",
-        body: d.spec ?? "",
+        from: textValue(d["creator_orca_session_id"]) ?? parent ?? textValue(d["coordinator_orca_session_id"]) ?? null,
+        to: textValue(d["assignee_orca_session_id"]) ?? (assignee ? resolve(assignee) : null),
+        at: sqlTime(requiredText(d, "created_at")),
+        subject: textValue(d["task_title"] ?? d["display_name"]) ?? "dispatch",
+        body: textValue(d["spec"]) ?? "",
       })
     }
     const mail = db
@@ -215,16 +237,16 @@ export class Orca {
         `select id, from_handle, to_handle, type, subject, body, created_at from messages
          where type not in ('heartbeat', 'dispatch') and julianday(created_at) between julianday(?1) and julianday(?2)`,
       )
-      .all(range[0], range[1]) as Row[]
+      .all(range[0], range[1])
     for (const m of mail) {
       out.push({
-        id: m.id,
-        kind: MAIL_KINDS.has(m.type) ? m.type : "status",
-        from: resolve(m.from_handle),
-        to: resolve(m.to_handle),
-        at: sqlTime(m.created_at),
-        subject: m.subject ?? "",
-        body: m.body ?? "",
+        id: requiredText(m, "id"),
+        kind: MAIL_KINDS.find((kind) => kind === m["type"]) ?? "status",
+        from: resolve(requiredText(m, "from_handle")),
+        to: resolve(requiredText(m, "to_handle")),
+        at: sqlTime(requiredText(m, "created_at")),
+        subject: textValue(m["subject"]) ?? "",
+        body: textValue(m["body"]) ?? "",
       })
     }
     return out
@@ -240,11 +262,12 @@ export class Orca {
       for (
         const d of db
           .prepare("select id, assignee_handle, assignee_orca_session_id from dispatch_contexts order by created_at")
-          .all() as Row[]
+          .all()
       ) {
-        if (!d.assignee_orca_session_id) continue
-        byDispatch.set(d.id, d.assignee_orca_session_id)
-        if (d.assignee_handle) byHandle.set(String(d.assignee_handle).toLowerCase(), d.assignee_orca_session_id)
+        const session = textValue(d["assignee_orca_session_id"])
+        if (!session) continue
+        byDispatch.set(requiredText(d, "id"), session)
+        if (d["assignee_handle"]) byHandle.set(String(d["assignee_handle"]).toLowerCase(), session)
       }
       // Orca clears a run's coordinator when its chat is closed; the session that dispatched the run's
       // tasks is still the one its mail was meant for.
@@ -255,7 +278,10 @@ export class Orca {
            group by d.creator_orca_session_id order by count(*) desc limit 1)) as coordinator
          from runs r`,
       )
-      for (const r of runs.all() as Row[]) if (r.coordinator) byRun.set(r.id, r.coordinator)
+      for (const r of runs.all()) {
+        const coordinator = textValue(r["coordinator"])
+        if (coordinator) byRun.set(requiredText(r, "id"), coordinator)
+      }
     }
     return (raw) => {
       const h = raw.trim().toLowerCase()
@@ -263,8 +289,8 @@ export class Orca {
       const [scheme, rest] = h.includes(":") ? [h.slice(0, h.indexOf(":")), h.slice(h.indexOf(":") + 1)] : ["", h]
       if (scheme === "orca_session_id") {
         // Older Claude chats were addressed by their native id: claude_<uuid with underscores>.
-        const native = /^claude_([0-9a-f_]{36})$/.exec(rest)
-        return native ? `native:claude:${native[1].replaceAll("_", "-")}` : rest
+        const native = /^claude_([0-9a-f_]{36})$/.exec(rest)?.[1]
+        return native ? `native:claude:${native.replaceAll("_", "-")}` : rest
       }
       if (scheme === "dispatch") return byDispatch.get(rest) ?? null
       if (scheme === "run") return byRun.get(rest) ?? null
@@ -272,7 +298,7 @@ export class Orca {
     }
   }
 
-  close() {
+  close(): void {
     this.sessions?.close()
     this.orchestration?.close()
   }

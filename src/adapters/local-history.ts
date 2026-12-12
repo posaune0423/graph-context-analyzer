@@ -1,5 +1,13 @@
 import { assembleGraph } from "../application/assemble-graph.ts"
-import type { HistorySession, NativeTranscript, Period, SessionHistory } from "../application/history.ts"
+import type {
+  HistoryMessage,
+  HistorySession,
+  NativeTranscript,
+  ParentLink,
+  Period,
+  SessionHistory,
+  SessionObservation,
+} from "../application/history.ts"
 import { accountLabels, canonicalPath } from "../lib/accounts.ts"
 import type { Graph } from "../lib/contract.ts"
 import { Orca } from "./orca.ts"
@@ -60,7 +68,7 @@ export async function collect(o: Period & LocalSources): Promise<Graph> {
           id: s.id,
           provider: s.provider,
           nativeId: s.nativeId,
-          read() {
+          read(): SessionObservation | null {
             const raw = native
               ? native.read()
               : db && readOrca(`journal of ${s.id}`, () => db.journalSession(s, store), null)
@@ -73,7 +81,7 @@ export async function collect(o: Period & LocalSources): Promise<Graph> {
             const homes = recordedHomes.get(`${s.provider}:${s.nativeId}`)
             const home = homes?.values().next().value ?? (s.accountHome ? canonicalPath(s.accountHome) : null)
             const account = native?.account ?? accountFor(s.provider, home, (homes?.size ?? 0) > 1)
-            return { raw, account, role: bot ? "bot" : "chat", avatar: bot?.avatar }
+            return { raw, account, role: bot ? "bot" : "chat", avatar: bot?.avatar ?? null }
           },
         }
       }
@@ -84,13 +92,18 @@ export async function collect(o: Period & LocalSources): Promise<Graph> {
             id: `${source.provider}:${nativeId}`,
             provider: source.provider,
             nativeId,
-            read() {
+            read(): SessionObservation | null {
               const raw = transcript.read()
               if (!raw) return null
-              const parent = raw.parentNativeId
-                ? { kind: "thread" as const, parentNativeId: raw.parentNativeId, finishedAt: raw.finishedAt }
+              const parent: ParentLink | undefined = raw.parentNativeId
+                ? { kind: "thread", parentNativeId: raw.parentNativeId, finishedAt: raw.finishedAt ?? null }
                 : undefined
-              return { raw, account: transcript.account, role: parent ? "subagent" : "external", parent }
+              return {
+                raw,
+                account: transcript.account,
+                role: parent ? "subagent" : "external",
+                ...(parent && { parent }),
+              }
             },
           }
         }
@@ -105,7 +118,12 @@ export async function collect(o: Period & LocalSources): Promise<Graph> {
               raw,
               account,
               role: "subagent",
-              parent: { kind: "tool", parentNativeId, toolUseId, description },
+              parent: {
+                kind: "tool",
+                parentNativeId,
+                ...(toolUseId === undefined ? {} : { toolUseId }),
+                ...(description === undefined ? {} : { description }),
+              },
             }),
           }
         }
@@ -125,7 +143,7 @@ export async function collect(o: Period & LocalSources): Promise<Graph> {
       }]]),
       messageSource: "Orca",
       resolveHandle: db ? readOrca("addresses", () => db.resolver(), () => null) : () => null,
-      *messages() {
+      *messages(): Iterable<HistoryMessage> {
         if (!db) return
         for (const { body, ...edge } of readOrca("mail", () => db.edges(o.from, o.to), [])) {
           yield { ...edge, blob: store.put(body) }

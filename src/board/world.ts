@@ -97,7 +97,7 @@ export function bounds(w: World): Box {
 }
 
 /** Put a card on top of the others, as a drag or an opened list does. */
-export function raise(w: World, card: Card) {
+export function raise(w: World, card: Card): void {
   const i = w.raised.indexOf(card)
   if (i >= 0) w.raised.splice(i, 1)
   w.raised.push(card)
@@ -107,7 +107,7 @@ export function raise(w: World, card: Card) {
  * The card's place or height changed: re-route its edges. File it and them again once it rests (refile);
  * while it is dragged, the frame draws it and its edges without asking the grids.
  */
-export function moved(w: World, card: Card, refile: boolean) {
+export function moved(w: World, card: Card, refile: boolean): void {
   if (refile) w.cardGrid.move(card, boxOf(card))
   for (const v of w.edgesOfCard.get(card) ?? []) {
     route(v)

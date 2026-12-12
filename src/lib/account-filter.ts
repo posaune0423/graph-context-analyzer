@@ -1,4 +1,4 @@
-import type { Account, AccountId, Graph, Provider, Session } from "./contract.ts"
+import type { Account, AccountId, Graph, KnownProvider, Provider, Session } from "./contract.ts"
 
 const providerIds = {
   claude: true,
@@ -8,12 +8,17 @@ const providerIds = {
   cursor: true,
   copilot: true,
   orca: true,
-} satisfies Record<Provider, true>
+} satisfies Record<KnownProvider, true>
+
+export function isKnownProvider(value: string | undefined): value is KnownProvider {
+  return typeof value === "string" && Object.hasOwn(providerIds, value)
+}
 
 export function isAccountId(value: string): value is AccountId {
   const [provider, name, ...rest] = value.split(":")
   return (
-    Object.hasOwn(providerIds, provider) && /^(default|shared|profile-[a-f0-9]{12})$/.test(name ?? "") && !rest.length
+    isKnownProvider(provider) &&
+    /^(default|shared|profile-[a-f0-9]{12})$/.test(name ?? "") && !rest.length
   )
 }
 

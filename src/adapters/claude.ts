@@ -1,21 +1,26 @@
-// deno-lint-ignore-file no-explicit-any
 // Claude Code transcripts: <config>/projects/<cwd-slug>/<session>.jsonl and <session>/subagents/agent-<id>.jsonl.
 import type { RawSession } from "../application/history.ts"
 import path from "node:path"
 import type { ContextPart, PartKind } from "../lib/contract.ts"
 import { BlobStore, entries, item, listingItems, part, sectionItems, splitPart, toolResultPart } from "../lib/parts.ts"
 import { cut, LIMITS } from "../lib/text.ts"
-import { blockText, parseFromHeader, promptPart, promptPreview, summarizeInput, TurnBuilder } from "./transcript.ts"
+import {
+  blockText,
+  numberValue,
+  parseFromHeader,
+  promptPart,
+  promptPreview,
+  record,
+  records,
+  summarizeInput,
+  textValue,
+  TurnBuilder,
+} from "./transcript.ts"
 
-type Entry = Record<string, any>
-type Block = {
-  type: string
-  text?: string
-  content?: unknown
-  id?: string
-  name?: string
-  input?: any
-  tool_use_id?: string
+type Entry = Record<string, unknown>
+
+function lines(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((line) => typeof line === "string") : []
 }
 
 /** Kinds that describe the session itself; seen before the first reply they belong to the base context. */
@@ -36,7 +41,7 @@ const REMINDER = /<system-reminder>([\s\S]*?)<\/system-reminder>/g
 function reminderParts(store: BlobStore, text: string): ContextPart[] {
   if (/Contents of .*(CLAUDE|AGENTS|GEMINI)\.md/.test(text)) {
     const items = sectionItems(store, text, /^Contents of (.+?)(?: \(.*\))?:$/gm)
-    return [part(store, "instructions", "instructions (reminder)", text, { items })]
+    return [splitPart(store, "instructions", "instructions (reminder)", text, items)]
   }
   if (/skills are available/i.test(text)) {
     const items = listingItems(store, text)
@@ -50,25 +55,28 @@ function reminderParts(store: BlobStore, text: string): ContextPart[] {
 }
 
 function attachmentParts(store: BlobStore, a: Entry): ContextPart[] {
-  switch (a.type) {
+  const type = textValue(a["type"])
+  switch (type) {
     case "instructions": {
-      const files: Entry[] = a.files ?? []
-      const memory = files.filter((f) => f.type === "AutoMem")
-      const rules = files.filter((f) => f.type !== "AutoMem")
-      const label = (f: Entry) => `${f.type ?? "file"} · ${f.path}`
+      const files = records(a["files"])
+      const memory = files.filter((f) => f["type"] === "AutoMem")
+      const rules = files.filter((f) => f["type"] !== "AutoMem")
+      const label = (f: Entry) => `${f["type"] ?? "file"} \u00b7 ${f["path"]}`
       return [
         rules.length
           ? part(store, "instructions", "instruction files", null, {
-            items: rules.map((f) => item(store, label(f), f.content ?? "")),
+            items: rules.map((f) => item(store, label(f), textValue(f["content"]) ?? "")),
           })
           : null,
         memory.length
-          ? part(store, "memory", "memory", null, { items: memory.map((f) => item(store, label(f), f.content ?? "")) })
+          ? part(store, "memory", "memory", null, {
+            items: memory.map((f) => item(store, label(f), textValue(f["content"]) ?? "")),
+          })
           : null,
       ].filter((p) => p !== null)
     }
     case "skill_listing": {
-      const text = String(a.content ?? "")
+      const text = String(a["content"] ?? "")
       const items = listingItems(store, text)
       return [
         items
@@ -77,8 +85,8 @@ function attachmentParts(store: BlobStore, a: Entry): ContextPart[] {
       ]
     }
     case "mcp_instructions_delta": {
-      const names: string[] = a.addedNames ?? []
-      const blocks: string[] = a.addedBlocks ?? []
+      const names = lines(a["addedNames"])
+      const blocks = lines(a["addedBlocks"])
       if (!blocks.length) return []
       return [
         part(store, "mcp", `MCP instructions (${blocks.length})`, null, {
@@ -87,17 +95,17 @@ function attachmentParts(store: BlobStore, a: Entry): ContextPart[] {
       ]
     }
     case "deferred_tools_delta": {
-      const lines: string[] = a.addedLines ?? a.addedNames ?? []
-      return lines.length ? [part(store, "tools", `deferred tool names (${lines.length})`, lines.join("\n"))] : []
+      const names = lines(a["addedLines"] ?? a["addedNames"])
+      return names.length ? [part(store, "tools", `deferred tool names (${names.length})`, names.join("\n"))] : []
     }
     case "agent_listing_delta": {
-      const lines: string[] = a.addedLines ?? []
-      return lines.length ? [part(store, "harness", "agent types", lines.join("\n"))] : []
+      const names = lines(a["addedLines"])
+      return names.length ? [part(store, "harness", "agent types", names.join("\n"))] : []
     }
     case "environment":
-      return [part(store, "environment", "environment", JSON.stringify(a.snapshot ?? a, null, 1))]
+      return [part(store, "environment", "environment", JSON.stringify(a["snapshot"] ?? a, null, 1))]
     case "session_context": {
-      const ctx: Record<string, string> = a.context ?? {}
+      const ctx = record(a["context"])
       return [
         part(store, "environment", "session context", null, {
           items: Object.entries(ctx).map(([k, v]) => item(store, k, String(v))),
@@ -106,34 +114,39 @@ function attachmentParts(store: BlobStore, a: Entry): ContextPart[] {
     }
     case "date":
     case "model":
-      return [part(store, "environment", a.type, String(a.date ?? a.text ?? a.identity ?? ""))]
+      return [part(store, "environment", type, String(a["date"] ?? a["text"] ?? a["identity"] ?? ""))]
     case "hook_success":
     case "hook_additional_context": {
-      const text = blockText(a.content)
+      const text = blockText(a["content"])
       return text.trim()
-        ? [part(store, "hook", `hook · ${a.hookName ?? a.hookEvent ?? "output"}`, text, { limit: LIMITS.item })]
+        ? [
+          part(store, "hook", `hook \u00b7 ${a["hookName"] ?? a["hookEvent"] ?? "output"}`, text, {
+            limit: LIMITS.item,
+          }),
+        ]
         : []
     }
     default: {
-      const text = typeof a.text === "string" ? a.text : typeof a.content === "string" ? a.content : ""
-      return text.trim() ? [part(store, "harness", a.type, text, { limit: LIMITS.item })] : []
+      const text = typeof a["text"] === "string" ? a["text"] : typeof a["content"] === "string" ? a["content"] : ""
+      return text.trim() ? [part(store, "harness", type ?? "attachment", text, { limit: LIMITS.item })] : []
     }
   }
 }
 
 function snapshotParts(store: BlobStore, s: Entry, have: { system: boolean; tools: boolean }): ContextPart[] {
   const out: ContextPart[] = []
-  if (!have.system && s.systemPrompt) {
-    const text = Array.isArray(s.systemPrompt) ? s.systemPrompt.join("\n\n") : String(s.systemPrompt)
+  if (!have.system && s["systemPrompt"]) {
+    const text = Array.isArray(s["systemPrompt"]) ? s["systemPrompt"].join("\n\n") : String(s["systemPrompt"])
     out.push(splitPart(store, "system", "system prompt", text, sectionItems(store, text)))
     have.system = true
   }
-  if (!have.tools && Array.isArray(s.tools) && s.tools.length) {
-    const items = s.tools.map((t: Entry) =>
+  const tools = records(s["tools"])
+  if (!have.tools && tools.length) {
+    const items = tools.map((t) =>
       item(
         store,
-        t.name ?? "tool",
-        `${t.description ?? ""}\n\n${JSON.stringify(t.input_schema ?? t.inputSchema ?? {}, null, 1)}`,
+        textValue(t["name"]) ?? "tool",
+        `${t["description"] ?? ""}\n\n${JSON.stringify(t["input_schema"] ?? t["inputSchema"] ?? {}, null, 1)}`,
       )
     )
     out.push(part(store, "tools", `tools (${items.length})`, null, { items }))
@@ -189,92 +202,99 @@ export function parseClaude(file: string, text: string, store: BlobStore): RawSe
     if (!line || line.startsWith('{"type":"api-request') || line.startsWith('{"type":"data-flow')) continue
     let e: Entry
     try {
-      e = JSON.parse(line)
+      e = record(JSON.parse(line))
     } catch {
       continue
     }
-    const at: string = e.timestamp ?? turn?.endedAt ?? ""
-    if (e.type === "ai-title" || e.type === "summary") session.title ??= e.aiTitle ?? e.summary ?? null
-    if (e.sessionId && !e.agentId) session.nativeId = e.sessionId
-    if (e.agentId) session.nativeId = e.agentId
-    session.cwd ??= e.cwd ?? null
+    const at = textValue(e["timestamp"]) ?? turn?.endedAt ?? ""
+    if (e["type"] === "ai-title" || e["type"] === "summary") {
+      session.title ??= textValue(e["aiTitle"] ?? e["summary"]) ?? null
+    }
+    const id = textValue(e["agentId"] || e["sessionId"])
+    if (id) session.nativeId = id
+    session.cwd ??= textValue(e["cwd"]) ?? null
 
-    if (e.type === "attachment" && e.attachment) {
-      if (e.attachment.type === "prompt_snapshot") session.base.push(...snapshotParts(store, e.attachment, have))
-      else addContext(attachmentParts(store, e.attachment), at)
+    if (e["type"] === "attachment" && e["attachment"]) {
+      const attachment = record(e["attachment"])
+      if (attachment["type"] === "prompt_snapshot") session.base.push(...snapshotParts(store, attachment, have))
+      else addContext(attachmentParts(store, attachment), at)
       turn?.touch(at)
       continue
     }
 
-    if (e.type === "assistant" && e.message) {
+    if (e["type"] === "assistant" && e["message"]) {
       replied = true
       const t = current(at)
       t.touch(at)
-      const m = e.message
-      if (m.model && m.model !== "<synthetic>") session.model = m.model
-      if (m.usage) {
-        const u = m.usage
-        t.call(m.id ?? e.requestId ?? e.uuid, {
-          input: u.input_tokens ?? 0,
-          cacheRead: u.cache_read_input_tokens ?? 0,
-          cacheWrite: u.cache_creation_input_tokens ?? 0,
-          output: u.output_tokens ?? 0,
+      const m = record(e["message"])
+      const model = textValue(m["model"])
+      if (model && model !== "<synthetic>") session.model = model
+      if (m["usage"]) {
+        const u = record(m["usage"])
+        t.call(textValue(m["id"] ?? e["requestId"] ?? e["uuid"]), {
+          input: numberValue(u["input_tokens"]) ?? 0,
+          cacheRead: numberValue(u["cache_read_input_tokens"]) ?? 0,
+          cacheWrite: numberValue(u["cache_creation_input_tokens"]) ?? 0,
+          output: numberValue(u["output_tokens"]) ?? 0,
         })
       }
-      for (const b of (Array.isArray(m.content) ? m.content : []) as Block[]) {
-        if (b.type === "text" && b.text?.trim()) t.reply = cut(b.text, LIMITS.reply)
-        if (b.type === "tool_use" && b.name) {
-          const name = b.name === "Skill" && b.input?.skill ? `Skill:${b.input.skill}` : b.name
+      for (const b of records(m["content"])) {
+        const text = textValue(b["text"])
+        if (b["type"] === "text" && text?.trim()) t.reply = cut(text, LIMITS.reply)
+        const tool = textValue(b["name"])
+        if (b["type"] === "tool_use" && tool) {
+          const input = record(b["input"])
+          const name = tool === "Skill" && input["skill"] ? `Skill:${input["skill"]}` : tool
           t.tool(name)
           // The skill name comes from the full path: the display label is clipped and may lose "SKILL.md".
-          const source = String(b.input?.file_path ?? b.input?.path ?? b.input?.command ?? b.input?.cmd ?? "")
+          const source = String(input["file_path"] ?? input["path"] ?? input["command"] ?? input["cmd"] ?? "")
           const skill = /\/([\w.-]+)\/SKILL\.md\b/.exec(source)?.[1] ?? null
-          toolUses.set(b.id ?? "", { name, label: summarizeInput(b.name, b.input), skill })
-          if ((b.name === "Agent" || b.name === "Task") && b.id) spawns.push({ toolUseId: b.id, turn: done.length, at })
+          const id = textValue(b["id"])
+          toolUses.set(id ?? "", { name, label: summarizeInput(tool, b["input"]), skill })
+          if ((tool === "Agent" || tool === "Task") && id) spawns.push({ toolUseId: id, turn: done.length, at })
         }
       }
       continue
     }
 
-    if (e.type !== "user" || !e.message) continue
-    const content = e.message.content
-    const blocks: Block[] = typeof content === "string"
-      ? [{ type: "text", text: content }]
-      : Array.isArray(content)
-      ? content
-      : []
+    if (e["type"] !== "user" || !e["message"]) continue
+    const content = record(e["message"])["content"]
+    const blocks: Entry[] = typeof content === "string" ? [{ type: "text", text: content }] : records(content)
 
-    if (blocks.some((b) => b.type === "tool_result")) {
+    if (blocks.some((b) => b["type"] === "tool_result")) {
       const t = current(at)
       t.touch(at)
-      for (const b of blocks.filter((b) => b.type === "tool_result")) {
-        const use = toolUses.get(b.tool_use_id ?? "")
-        const out = blockText(b.content)
-        if (use?.skill) t.added.push(part(store, "skill", `skill · ${use.skill}`, out, { limit: LIMITS.skill }))
+      for (const b of blocks.filter((b) => b["type"] === "tool_result")) {
+        const id = textValue(b["tool_use_id"])
+        const use = toolUses.get(id ?? "")
+        const out = blockText(b["content"])
+        if (use?.skill) t.added.push(part(store, "skill", `skill \u00b7 ${use.skill}`, out, { limit: LIMITS.skill }))
         else t.results.push(item(store, use?.label ?? "tool result", out, { limit: LIMITS.result }))
-        const async = e.toolUseResult?.status === "async_launched"
-        if (b.tool_use_id && spawns.some((s) => s.toolUseId === b.tool_use_id) && !async) {
-          returns.push({ toolUseId: b.tool_use_id, turn: done.length, at })
+        const async = record(e["toolUseResult"])["status"] === "async_launched"
+        if (id && spawns.some((s) => s.toolUseId === id) && !async) {
+          returns.push({ toolUseId: id, turn: done.length, at })
         }
       }
       continue
     }
 
-    const whole = blocks.map((b) => b.text ?? "").join("\n")
-    if (e.isMeta) {
-      const skill = /^Base directory for this skill: (.+)$/m.exec(whole)
+    const whole = blocks.map((b) => b["text"] ?? "").join("\n")
+    if (e["isMeta"]) {
+      const skill = /^Base directory for this skill: (.+)$/m.exec(whole)?.[1]
       if (skill) {
         current(at).added.push(
-          part(store, "skill", `skill · ${path.basename(skill[1].trim())}`, whole, { limit: LIMITS.skill }),
+          part(store, "skill", `skill \u00b7 ${path.basename(skill.trim())}`, whole, { limit: LIMITS.skill }),
         )
       } else addContext(reminderParts(store, whole), at)
       continue
     }
-    if (e.isCompactSummary) {
+    if (e["isCompactSummary"]) {
       current(at).added.push(part(store, "harness", "compact summary", whole, { limit: LIMITS.base }))
       continue
     }
-    const reminders = [...whole.matchAll(REMINDER)].map((m) => m[1].trim())
+    const reminders = [...whole.matchAll(REMINDER)].flatMap(([, reminder]) =>
+      reminder === undefined ? [] : [reminder.trim()]
+    )
     const prompt = whole.replace(REMINDER, "").trim()
     if (/^<local-command-(caveat|stdout|stderr)>/.test(prompt)) {
       current(at).added.push(part(store, "harness", "local command", prompt, { limit: LIMITS.item }))
@@ -283,9 +303,9 @@ export function parseClaude(file: string, text: string, store: BlobStore): RawSe
     if (prompt) {
       const from = parseFromHeader(prompt)
       startTurn(at, prompt, from?.handle ?? null)
-      const notice = /<tool-use-id>([^<]+)<\/tool-use-id>/.exec(prompt)
-      if (notice && spawns.some((s) => s.toolUseId === notice[1])) {
-        returns.push({ toolUseId: notice[1], turn: done.length, at })
+      const notice = /<tool-use-id>([^<]+)<\/tool-use-id>/.exec(prompt)?.[1]
+      if (notice && spawns.some((s) => s.toolUseId === notice)) {
+        returns.push({ toolUseId: notice, turn: done.length, at })
       }
     }
     for (const r of reminders) addContext(reminderParts(store, r), at)
@@ -296,6 +316,3 @@ export function parseClaude(file: string, text: string, store: BlobStore): RawSe
   session.returns = returns
   return session
 }
-
-/** Subagent metadata Claude Code writes next to agent-<id>.jsonl. */
-export type SubagentMeta = { agentType?: string; description?: string; toolUseId?: string; model?: string }
