@@ -1,16 +1,7 @@
 import { createHash } from "node:crypto"
 import { type ContextPart, estimateTokens, type PartItem, type PartKind } from "./contract.ts"
 
-/** Characters kept per blob, by what the text is. Token counts always use the full text. */
-export const LIMITS = {
-  base: 40_000,
-  item: 8_000,
-  skill: 12_000,
-  prompt: 6_000,
-  result: 1_000,
-  reply: 2_000,
-  preview: 600,
-}
+import { LIMITS } from "./text.ts"
 
 /** Content-addressed text store, so a system prompt shared by 300 sessions is written once. */
 export class BlobStore {
@@ -23,12 +14,6 @@ export class BlobStore {
     this.blobs[key] ??= kept
     return key
   }
-}
-
-export function cut(text: string | null | undefined, limit: number = LIMITS.preview): string {
-  if (!text) return ""
-  const flat = text.replace(/\s+/g, " ").trim()
-  return flat.length > limit ? `${flat.slice(0, limit)}…` : flat
 }
 
 export function item(
@@ -64,13 +49,6 @@ export function splitPart(
   items?: PartItem[],
 ): ContextPart {
   return items?.length ? part(store, kind, label, null, { items }) : part(store, kind, label, text)
-}
-
-/** Drop blobs nothing in the graph points at, such as text from turns outside the range. */
-export function referencedBlobs(all: Record<string, string>, keys: Iterable<string | null>): Record<string, string> {
-  const out: Record<string, string> = {}
-  for (const k of keys) if (k && all[k] !== undefined) out[k] = all[k]
-  return out
 }
 
 /** Items at markdown headings, so a system prompt decomposes by section. */

@@ -47,7 +47,7 @@ export const EDGE_KINDS = [
 ] as const
 export type EdgeKind = (typeof EDGE_KINDS)[number]
 
-export type Graph = {
+export interface Graph {
   version: 1
   range: { from: string; to: string } // ISO 8601
   generatedAt: string
@@ -58,24 +58,31 @@ export type Graph = {
   warnings: string[] // sources that could not be read
 }
 
-export type Session = {
-  id: string // Orca session id, or "<provider>:<native id>" when Orca does not track it
+/** Agent fields are stored on each session node in graph version 1. */
+export interface Agent {
   provider: Provider
   account?: Account // older graphs use the provider's default account
   role: Role
+  model: string | null
+}
+
+export interface SessionContext {
+  base: ContextPart[] // context present from the first request
+  carriedIn: number // history carried by turns before the requested range
+}
+
+export interface Session extends Agent, SessionContext {
+  id: string // Orca session id, or "<provider>:<native id>" for a native transcript
   title: string
   subtitle: string | null // bot name, subagent type, or Codex nickname
   avatar: string | null // key into Graph.images: the bot's picture
   cwd: string | null
-  model: string | null
   startedAt: string // first turn in range
   endedAt: string // last activity in range
   parentId: string | null // session that spawned or dispatched this one
   nativeId: string | null // provider session or thread id
   source: string | null // transcript path, or "orca-journal"
   turnsBefore: number // turns before range.from that are left out
-  carriedIn: number // estimated history those left-out turns carry into the first turn shown (see carryAfter)
-  base: ContextPart[] // context present from the first request
   turns: Turn[]
 }
 
@@ -102,7 +109,7 @@ export type Usage = {
   after: number // context left after the turn: the final call's context plus its output
 }
 
-export type ContextPart = {
+export interface ContextPart {
   kind: PartKind
   label: string
   tokens: number // estimated with estimateTokens
@@ -112,7 +119,7 @@ export type ContextPart = {
 
 export type PartItem = { label: string; tokens: number; blob: string | null }
 
-export type Edge = {
+export interface Edge {
   id: string
   kind: EdgeKind
   from: string // session id

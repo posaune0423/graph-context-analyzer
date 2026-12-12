@@ -11,7 +11,9 @@
 # Layout
 
 - `src/cli.ts` is the CLI entry point. `src/commands/` implements `build` and `serve`.
-- `src/lib/` collects conversations and renders the board. `src/lib/contract.ts` defines the graph shared with `src/board/`.
+- `src/lib/contract.ts` defines agents, sessions, context, and graph edges shared with the board.
+- `src/adapters/` reads local history. `src/application/` assembles and filters the graph from normalized histories.
+- `src/server/` serves the board, graph JSON, and transcript text. `src/board/data.ts` owns browser requests and caching.
 - `src/lib/accounts.ts` resolves account homes and labels. `src/lib/account-filter.ts` shares filtering rules between the CLI and board.
 - `src/board/` contains the browser UI. `tests/` contains collector and board tests.
 
