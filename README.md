@@ -1,64 +1,108 @@
-# graph-context-analyzer (gta)
+<div align="center">
 
-指定した期間に手元で動いたエージェントの会話を、ズームできる 1 枚のボードに描く CLI です。対象は Orca のチャット、bot、worker、Claude Code と Codex の subagent、Antigravity、OpenCode です。
+<h1><img src="docs/assets/title.png" width="700" alt="Graph Context Analyzer" /></h1>
 
-- カードが session、行が turn です。各 turn には context の内訳（system prompt、AGENTS.md / CLAUDE.md、skill、tool、MCP、memory、tool の結果など）を帯で表示します。
-- 線は session 同士のやり取りです。dispatch、worker の報告、質問、handoff、status、subagent とその戻りを描きます。
+**See where your coding agents spent their context and how they worked together.**
 
-## インストール
+<img src="docs/demo.gif" width="700" alt="The gta board filters synthetic sessions by account, then zooms, pans, and opens a turn's context breakdown" />
 
-Requires Deno 2.9 or later.
+[![CI](https://github.com/posaune0423/graph-context-analyzer/actions/workflows/ci.yml/badge.svg)](https://github.com/posaune0423/graph-context-analyzer/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-```bash
-git clone git@github.com:posaune0423/graph-context-analyzer.git
+[日本語](docs/README.ja.md)
+
+</div>
+
+`gta` reads local agent transcripts and shows sessions, turns, and messages on one interactive board. The demo uses
+synthetic sessions.
+
+## Features
+
+| Feature                | What you can see                                                                                        |
+| ---------------------- | ------------------------------------------------------------------------------------------------------- |
+| Session graph          | Sessions as cards, turns as rows, and dispatches, subagent results, and handoffs as edges               |
+| Context breakdown      | Prompts, prior turns, instructions, skills, tools, and tool results, with measured usage when available |
+| Session filters        | Narrow the board by date, provider, or account                                                          |
+| Local board and export | A loopback-only browser app or a self-contained HTML file                                               |
+
+## Quick start
+
+Once the packages are published, install from JSR with [Deno 2.9 or later](https://deno.com/).
+
+```sh
+deno install -g -A -n gta jsr:@posaune0423/gta
+```
+
+The JSR package downloads its versioned board assets when gta first renders the board.
+
+With Node.js 24 or later, install from npm or run the CLI without a global install.
+
+```sh
+npm i -g @posaune0423/gta
+npx @posaune0423/gta --help
+```
+
+To install from a checkout with Deno, run:
+
+```sh
+git clone https://github.com/posaune0423/graph-context-analyzer.git
 cd graph-context-analyzer
-deno task gta --help
+deno install --global --allow-all --config deno.json --name gta ./src/cli.ts
 ```
 
-After the packages are published, you can run the CLI without cloning the repository.
+Deno prints the path to its bin directory during installation. Add it to your `PATH` if needed. Keep the checkout in
+place for the installed command.
 
-```bash
-deno run -A jsr:@posaune0423/gta --help
-npm exec --package graph-context-analyzer -- gta --help  # Node.js 24+
+```sh
+gta --open
+gta build --last 6h --out board.html
 ```
 
-The JSR CLI loads its versioned board assets from JSR when it renders.
+`gta --open` opens the last 24 hours in your browser. Keep the command running to fetch other dates from the board.
 
-## 使い方
+`gta build` writes one time range to an owner-only HTML file. Keep exports and screenshots private. The board includes
+original prompts, replies, and tool output.
 
-Run the examples as `deno task gta …` from this checkout.
+## Usage
 
-```bash
-gta --open                        # 直近 24 時間でボードを開く（gta serve と同じ）
-gta --from 2026-12-11 --open      # 最初の表示をその日から今までにする
-gta build --last 6h --open        # 1 つの HTML ファイルに書き出す
-gta build --from "2026-12-10 09:00" --to 2026-12-10 --out /tmp/board.html --json /tmp/graph.json
+```sh
+gta                                  # Serve the board at http://127.0.0.1:4823/
+gta --last 12h --open                 # Open the last 12 hours
+gta --from 2026-12-10 --to 2026-12-11  # Use local dates
+gta build --last 2d --out board.html --json graph.json
+gta serve --help
+gta build --help
 ```
 
-- `gta serve` は `http://127.0.0.1:4823/` で待ち受けます（`--port` で変更可。使用中なら空いているポートを使います）。ヘッダーのカレンダーで期間を選ぶたびに集め直すので、ボードを開いている間は動かしたままにしてください。
-- `gta build` は `~/.cache/graph-context-analyzer/<from>_<to>.html` に書き出し、件数と警告とパスを表示します。書き出したファイルのカレンダーは、集めた範囲の中でしか絞り込めません。
-- 時刻はローカル時刻です。`--to` に日付だけを渡すとその日の終わりまでになります。範囲を指定しなければ直近 24 時間です。
-- 読み込み元を変える `--orca-dir`、`--claude-dir`、`--codex-dir`、`--bots-dir`、`--orca-app` は `gta serve --help` と `gta build --help` に載っています。
+A date passed to `--to` includes the entire local day. Use `--port` to choose another port. Source flags such as
+`--orca-dir`, `--claude-dir`, and `--codex-dir` let you point gta at other local stores.
 
-ボードには会話の本文、プロンプト、tool の出力が入ります。手元で見るだけにして、公開やアップロードはしないでください。`gta build` の出力は所有者だけが読める権限（0600）で書きます。
+| Action                    | Control                                                      |
+| ------------------------- | ------------------------------------------------------------ |
+| Pan or move a card        | Drag the background or a card                                |
+| Zoom or fit the board     | Scroll, pinch, or press `F` to fit                           |
+| Filter sessions           | Use the calendar, provider toggles, or the **Accounts** menu |
+| Inspect a turn or message | Select a card, turn, or edge. Press `Esc` to close the panel |
 
-## ボードの見方
+Cards and the detail panel mark estimates with `≈`. When a provider records usage, gta shows the measured total and
+labels the portion it cannot explain as `unattributed`.
 
-- 背景をドラッグすると移動、カードをドラッグするとカードを動かせます。ホイールかピンチでズーム、`f` かダブルクリックで全体を表示します。
-- ヘッダーで期間（カレンダー）と provider を絞り込めます。provider を ⌥-click するとその provider だけを表示します。
-- カード、turn、線をクリックすると詳細を表示し、`Esc` で閉じます。
-- 帯は、session の土台の context、それまでの turn、その turn で増えた分の順に並びます。`≈` は推定値で、usage の数値は実測です。差は「unattributed」として表示します。
+For multiple Claude Code or Codex profiles, pass additional homes with `--claude-home` or `--codex-home`. Use
+`--account-config` to assign display names. To start with an account filter, copy an ID from the account chip tooltip or
+the board URL and pass it with `--account`. Each account filter applies within its provider.
 
-読み込み元、context の分解ルール、宛先と session の対応は [docs/sources.md](docs/sources.md) にあります。Antigravity と OpenCode の turn は Orca の journal から読むため、usage と tool 呼び出しはありますが、土台の context の内訳はありません。期間外の相手とのメッセージは線を引かず、警告の件数に含めます。
+## Sources
 
-## 開発
+Read [where the board's data comes from](docs/sources.md) for supported providers, source locations, and how the graph
+connects sessions and messages. Use synthetic data for tests and pull requests.
 
-```bash
-deno task check
-just test
-deno publish --dry-run
-deno task npm:check  # Requires Node.js 24+
-```
+## Contributing
 
-- 収集側（`src/lib/`）とボード（`src/board/`）が共有するグラフの形は `src/lib/contract.ts` です。
-- `src/lib/render.ts` bundles `src/board/` into a single HTML file with esbuild.
+Run `deno task check` before sending a pull request. To run gta from the checkout, use `deno task gta --help`.
+
+Verify release packaging with `deno publish --dry-run` and `deno task npm:check`. The npm check requires Node.js 24 or
+later.
+
+## License
+
+The source code uses the [MIT License](LICENSE). Provider marks belong to their respective owners.

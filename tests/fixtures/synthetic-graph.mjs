@@ -221,8 +221,8 @@ const PERSON_PROMPTS = [
   "Review the open PR for {feature} and leave comments on anything risky.",
   "Add {feature} to the {module} module. Keep the diff small and run the tests.",
   "Why does the build fail on CI but not locally? Logs are in the last run.",
-  "{file} のリファクタリングをお願い。挙動は変えないで、テストも通しておいて。",
-  "このPRのレビューコメントに対応して、CIが通るまで見ておいて",
+  "Refactor {file} without changing its behavior, then run the tests.",
+  "Address the review comments on this PR and watch CI until it passes.",
   "Explain how {module} handles retries and timeouts, with file references.",
   "Profile the {module} startup path; it got about twice as slow this week.",
   "continue",
@@ -237,7 +237,7 @@ const REPLIES = [
   "Ran the suite: 214 passed, 0 failed. Lint is clean.",
   "I found two callers of {module} that still use the legacy path; both are migrated now.",
   "The CI failure comes from a missing env var in the deploy job, not from the code.",
-  "{module} の再試行は指数バックオフで、最大5回まで。タイムアウトは30秒です。",
+  "{module} retries up to five times with exponential backoff. The timeout is 30 seconds.",
   "Opened the PR with the {feature} change and a short test plan.",
   "Blocked: the staging database is read-only, so the migration cannot run here.",
 ]
@@ -663,7 +663,9 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}) {
     draft({
       provider,
       role: tracked ? "chat" : "external",
-      title: fill(d.pick(["Fix {file}", "Explain {module}", "Add {feature}", "Review {module} PR", "{module} の調査"])),
+      title: fill(
+        d.pick(["Fix {file}", "Explain {module}", "Add {feature}", "Review {module} PR", "Investigate {module}"]),
+      ),
       model,
       cwd: d.pick(REPOS),
       start: FROM + d.r() * (long ? 0.4 : 0.9) * (TO - FROM),
