@@ -4,16 +4,12 @@ default:
 
 # Lint, format check, type check and tests (what CI runs)
 check:
-    bun run check
+    deno task check
 
 # Run the tests
 test:
-    bun test
+    deno task test
 
 # Format every file
 fmt:
-    bun run format
-
-# Put gta and graph-context-analyzer on PATH (~/.bun/bin)
-link:
-    bun link
+    deno fmt

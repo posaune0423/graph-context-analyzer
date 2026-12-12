@@ -1,11 +1,12 @@
+// deno-lint-ignore-file no-explicit-any
 // Orca's own stores: agent-session-domain.db (sessions + normalized journal) and orchestration.db (mail, dispatches).
-import { Database } from "bun:sqlite"
 import { existsSync } from "node:fs"
 import path from "node:path"
-import type { EdgeKind, Provider } from "./contract"
-import { blockText, summarizeInput } from "./claude"
-import { BlobStore, cut, item, LIMITS, part, toolResultPart } from "./parts"
-import { parseFromHeader, promptPart, promptPreview, type RawSession, TurnBuilder } from "./raw"
+import { DatabaseSync } from "node:sqlite"
+import type { EdgeKind, Provider } from "./contract.ts"
+import { blockText, summarizeInput } from "./claude.ts"
+import { BlobStore, cut, item, LIMITS, part, toolResultPart } from "./parts.ts"
+import { parseFromHeader, promptPart, promptPreview, type RawSession, TurnBuilder } from "./raw.ts"
 
 type Row = Record<string, any>
 
@@ -47,13 +48,13 @@ export function sqlTime(value: string): string {
   return /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d/.test(value) ? `${value.replace(" ", "T")}Z` : value
 }
 
-function open(file: string): Database | null {
-  return existsSync(file) ? new Database(file, { readonly: true }) : null
+function open(file: string): DatabaseSync | null {
+  return existsSync(file) ? new DatabaseSync(file, { readOnly: true }) : null
 }
 
 export class Orca {
-  readonly sessions: Database | null
-  readonly orchestration: Database | null
+  readonly sessions: DatabaseSync | null
+  readonly orchestration: DatabaseSync | null
 
   constructor(dir: string) {
     this.sessions = open(path.join(dir, "agent-session-domain.db"))
@@ -69,14 +70,14 @@ export class Orca {
   listSessions(from: Date, to: Date): OrcaSession[] {
     if (!this.sessions) return []
     const rows = this.sessions
-      .query(
+      .prepare(
         `select session_id, record_json from agent_session_records
          where json_valid(record_json)
            and json_extract(record_json, '$.updatedAt') >= ?1
            and json_extract(record_json, '$.createdAt') <= ?2`,
       )
       .all(from.getTime(), to.getTime()) as Row[]
-    return rows.map(r => {
+    return rows.map((r) => {
       const rec = JSON.parse(r.record_json)
       const handle = rec.providerHandleChain?.at(-1)?.handle ?? {}
       const workspace: string = rec.location?.workspaceId ?? ""
@@ -98,10 +99,10 @@ export class Orca {
   journalSession(s: OrcaSession, store: BlobStore): RawSession | null {
     if (!this.sessions) return null
     const epoch = (
-      this.sessions.query("select epoch from journal_chat_state where session_id = ?").get(s.id) as Row | null
+      this.sessions.prepare("select epoch from journal_chat_state where session_id = ?").get(s.id) as Row | null
     )?.epoch
     const items = this.sessions
-      .query(
+      .prepare(
         `select kind, message_role, payload_json from journal_items
          where session_id = ?1 and (?2 is null or epoch = ?2) and hidden = 0 and root = 1
          order by sequence, sequence_index, ordinal`,
@@ -187,7 +188,7 @@ export class Orca {
     const range = [from.toISOString(), to.toISOString()]
     const out: RawEdge[] = []
     const dispatches = db
-      .query(
+      .prepare(
         `select d.id, d.creator_orca_session_id, d.creator_dispatch_id, d.assignee_orca_session_id, d.assignee_handle,
                 d.created_at, r.coordinator_orca_session_id, t.task_title, t.display_name, t.spec
          from dispatch_contexts d
@@ -209,7 +210,7 @@ export class Orca {
       })
     }
     const mail = db
-      .query(
+      .prepare(
         `select id, from_handle, to_handle, type, subject, body, created_at from messages
          where type not in ('heartbeat', 'dispatch') and julianday(created_at) between julianday(?1) and julianday(?2)`,
       )
@@ -235,16 +236,18 @@ export class Orca {
     const byHandle = new Map<string, string>()
     const byRun = new Map<string, string>()
     if (db) {
-      for (const d of db
-        .query("select id, assignee_handle, assignee_orca_session_id from dispatch_contexts order by created_at")
-        .all() as Row[]) {
+      for (
+        const d of db
+          .prepare("select id, assignee_handle, assignee_orca_session_id from dispatch_contexts order by created_at")
+          .all() as Row[]
+      ) {
         if (!d.assignee_orca_session_id) continue
         byDispatch.set(d.id, d.assignee_orca_session_id)
         if (d.assignee_handle) byHandle.set(String(d.assignee_handle).toLowerCase(), d.assignee_orca_session_id)
       }
       // Orca clears a run's coordinator when its chat is closed; the session that dispatched the run's
       // tasks is still the one its mail was meant for.
-      const runs = db.query(
+      const runs = db.prepare(
         `select r.id, coalesce(r.coordinator_orca_session_id, (
            select d.creator_orca_session_id from dispatch_contexts d
            where d.run_id = r.id and d.creator_orca_session_id is not null
@@ -253,7 +256,7 @@ export class Orca {
       )
       for (const r of runs.all() as Row[]) if (r.coordinator) byRun.set(r.id, r.coordinator)
     }
-    return raw => {
+    return (raw) => {
       const h = raw.trim().toLowerCase()
       if (h === "orca:items") return h
       const [scheme, rest] = h.includes(":") ? [h.slice(0, h.indexOf(":")), h.slice(h.indexOf(":") + 1)] : ["", h]

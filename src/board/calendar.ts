@@ -1,6 +1,6 @@
 // A one-month range calendar. The first click picks one end, the second the other (either order); hovering
 // in between previews the range. Days are local calendar days as "YYYY-MM-DD", so they compare as strings.
-import { h } from "./dom"
+import { h } from "./dom.ts"
 
 export type Day = string
 
@@ -73,7 +73,7 @@ export function calendar(el: HTMLElement, opts: CalendarOpts) {
     el.replaceChildren(head, grid)
   }
 
-  el.onclick = e => {
+  el.onclick = (e) => {
     const b = (e.target as Element).closest<HTMLButtonElement>("button")
     if (!b || b.disabled) return
     if (b.dataset.nav) {
@@ -85,7 +85,7 @@ export function calendar(el: HTMLElement, opts: CalendarOpts) {
     }
     render()
   }
-  el.onpointerover = e => {
+  el.onpointerover = (e) => {
     const day = (e.target as HTMLElement).dataset?.day
     if (!first || !day || day === hover) return
     hover = day

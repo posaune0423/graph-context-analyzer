@@ -1,8 +1,10 @@
 // Options collect.ts and serve.ts share: where the sources live and how a time range is read.
+import { spawn } from "node:child_process"
 import { readdirSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import type { CollectOptions } from "./graph"
+import process from "node:process"
+import type { CollectOptions } from "./graph.ts"
 
 const HOME = os.homedir()
 
@@ -20,7 +22,8 @@ export const RANGE_OPTIONS = {
   last: { type: "string" },
 } as const
 
-export const SOURCE_USAGE = `Source overrides (repeatable where noted): --orca-dir, --claude-dir (projects dir, repeatable),
+export const SOURCE_USAGE =
+  `Source overrides (repeatable where noted): --orca-dir, --claude-dir (projects dir, repeatable),
 --codex-dir (sessions dir, repeatable), --bots-dir, --orca-app (for bot pictures)`
 
 type SourceArgs = {
@@ -35,7 +38,7 @@ type SourceArgs = {
 function profileHomes(orcaDir: string, kind: "claude-profiles" | "codex-accounts", sub: string): string[] {
   const root = path.join(orcaDir, kind)
   try {
-    return readdirSync(root).map(id => path.join(root, id, "home", sub))
+    return readdirSync(root).map((id) => path.join(root, id, "home", sub))
   } catch {
     return []
   }
@@ -97,4 +100,8 @@ export function range(args: { from?: string | null; to?: string | null; last?: s
   if (Number.isNaN(from.getTime())) throw new Error(`--last reaches before any representable time: ${args.last}`)
   if (from >= to) throw new Error("--from must be before --to")
   return { from, to }
+}
+
+export function openBrowser(target: string): void {
+  spawn(process.platform === "darwin" ? "open" : "xdg-open", [target], { stdio: ["ignore", "ignore", "inherit"] })
 }

@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
@@ -13,6 +14,22 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: oven-sh/setup-bun@v2
-      - run: bun install --frozen-lockfile
-      - run: bun run check
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.9.x
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Match the release tag to the package version
+        if: github.ref_type == 'tag'
+        run: |
+          deno eval '
+            import config from "./deno.json" with { type: "json" }
+            const expected = "v" + config.version
+            if (Deno.args[0] !== expected) throw new Error("Expected tag " + expected)
+          ' "$GITHUB_REF_NAME"
+      - run: deno install --frozen
+      - run: deno task check
+      - run: deno publish --dry-run
+      - run: deno task npm:check

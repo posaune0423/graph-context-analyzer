@@ -1,6 +1,7 @@
+// deno-lint-ignore-file no-explicit-any
 // Codex rollouts: <CODEX_HOME>/sessions/YYYY/MM/DD/rollout-<local time>-<thread id>.jsonl.
-import type { ContextPart, PartKind } from "./contract"
-import { blockText, summarizeInput } from "./claude"
+import type { ContextPart, PartKind } from "./contract.ts"
+import { blockText, summarizeInput } from "./claude.ts"
 import {
   BlobStore,
   cut,
@@ -12,8 +13,8 @@ import {
   sectionItems,
   splitPart,
   toolResultPart,
-} from "./parts"
-import { parseFromHeader, promptPart, promptPreview, type RawSession, TurnBuilder } from "./raw"
+} from "./parts.ts"
+import { parseFromHeader, promptPart, promptPreview, type RawSession, TurnBuilder } from "./raw.ts"
 
 type Entry = Record<string, any>
 
@@ -51,8 +52,9 @@ function classify(store: BlobStore, text: string, role: "developer" | "user"): C
       : kind("mcp", "tool namespaces")
   }
   if (head.startsWith("## Memory") || head.startsWith("<memory")) return kind("memory", "memory")
-  if (/^You are .*(bot|agent) that runs in Orca/.test(head))
+  if (/^You are .*(bot|agent) that runs in Orca/.test(head)) {
     return splitPart(store, "persona", "bot persona", text, sectionItems(store, text))
+  }
   if (role === "developer" && head.startsWith("You are Codex")) return "skip" // base_instructions repeated
   // Developer text is always harness; from the user only what Orca or Codex inject, so "[urgent] Fix it" stays a prompt.
   if (role === "developer" || head.startsWith("[Orca") || /^<(turn_aborted|user_shell_command)\b/.test(head)) {
@@ -63,23 +65,23 @@ function classify(store: BlobStore, text: string, role: "developer" | "user"): C
 }
 
 function toolsPart(store: BlobStore, tools: Entry[]): ContextPart {
-  const items = tools.flatMap(t =>
+  const items = tools.flatMap((t) =>
     t.type === "namespace" && Array.isArray(t.tools)
       ? t.tools.map((n: Entry) =>
-          item(
-            store,
-            `${t.name}.${n.name}`,
-            `${n.description ?? ""}\n\n${JSON.stringify(n.parameters ?? n.format ?? {}, null, 1)}`,
-          ),
+        item(
+          store,
+          `${t.name}.${n.name}`,
+          `${n.description ?? ""}\n\n${JSON.stringify(n.parameters ?? n.format ?? {}, null, 1)}`,
         )
-      : [item(store, t.name ?? "tool", `${t.description ?? ""}\n\n${JSON.stringify(t.parameters ?? {}, null, 1)}`)],
+      )
+      : [item(store, t.name ?? "tool", `${t.description ?? ""}\n\n${JSON.stringify(t.parameters ?? {}, null, 1)}`)]
   )
   return part(store, "tools", `tools (${items.length})`, null, { items })
 }
 
 /** Nested tool names inside a code-mode `exec` call, e.g. tools.exec_command(...). */
 function nestedTools(input: string): string[] {
-  return [...input.matchAll(/\btools\.(\w+)\s*\(/g)].map(m => m[1])
+  return [...input.matchAll(/\btools\.(\w+)\s*\(/g)].map((m) => m[1])
 }
 
 const SKILL_FILE = /([\w.-]+)\/SKILL\.md/g
@@ -131,8 +133,7 @@ export function parseCodex(file: string, text: string, store: BlobStore): RawSes
     const at: string = e.timestamp ?? turn?.endedAt ?? ""
     const p: Entry = e.payload ?? {}
     // A record that opens the next turn must not stretch the current one.
-    const opensTurn =
-      (e.type === "turn_context" && p.turn_id && p.turn_id !== turnId) ||
+    const opensTurn = (e.type === "turn_context" && p.turn_id && p.turn_id !== turnId) ||
       (e.type === "event_msg" && (p.type === "task_started" || p.type === "turn_started") && p.turn_id !== turnId)
     if (!opensTurn) turn?.touch(at)
 
@@ -236,8 +237,8 @@ export function parseCodex(file: string, text: string, store: BlobStore): RawSes
     if (p.type === "agent_message") {
       // Mail between Codex agents; the payload itself is usually encrypted.
       const parts: Entry[] = p.content ?? []
-      const body = parts.map(c => c.text ?? "").join("")
-      const text = parts.some(c => c.type === "encrypted_content") ? `${body}(payload encrypted)` : body
+      const body = parts.map((c) => c.text ?? "").join("")
+      const text = parts.some((c) => c.type === "encrypted_content") ? `${body}(payload encrypted)` : body
       const tb = current(at)
       tb.prompt ||= promptPreview(text)
       tb.added.push(part(store, "message", `from ${p.author ?? "agent"}`, text, { limit: LIMITS.prompt }))
@@ -251,12 +252,11 @@ export function parseCodex(file: string, text: string, store: BlobStore): RawSes
     ) {
       const t = current(at)
       const name: string = p.name ?? p.type.replace(/_call$/, "")
-      const raw =
-        typeof p.input === "string"
-          ? p.input
-          : typeof p.arguments === "string"
-            ? p.arguments
-            : JSON.stringify(p.action ?? p.arguments ?? {})
+      const raw = typeof p.input === "string"
+        ? p.input
+        : typeof p.arguments === "string"
+        ? p.arguments
+        : JSON.stringify(p.action ?? p.arguments ?? {})
       const nested = nestedTools(raw)
       for (const n of nested.length ? nested : [name]) t.tool(nested.length ? `${name}:${n}` : n)
       let parsed: unknown = raw
@@ -266,7 +266,7 @@ export function parseCodex(file: string, text: string, store: BlobStore): RawSes
         /* code-mode input is JavaScript, not JSON */
       }
       const label = typeof parsed === "object" ? summarizeInput(name, parsed) : `${name} · ${cut(raw, 80)}`
-      calls.set(p.call_id ?? p.id ?? "", { label, skills: [...raw.matchAll(SKILL_FILE)].map(m => m[1]) })
+      calls.set(p.call_id ?? p.id ?? "", { label, skills: [...raw.matchAll(SKILL_FILE)].map((m) => m[1]) })
       continue
     }
     if (p.type === "function_call_output" || p.type === "custom_tool_call_output") {
@@ -283,6 +283,6 @@ export function parseCodex(file: string, text: string, store: BlobStore): RawSes
     }
   }
   finish()
-  session.turns = done.filter(t => t.prompt || t.reply || t.usage || t.added.length)
+  session.turns = done.filter((t) => t.prompt || t.reply || t.usage || t.added.length)
   return session
 }

@@ -7,7 +7,7 @@ import {
   type PartKind,
   type Session,
   type Turn,
-} from "../lib/contract"
+} from "../lib/contract.ts"
 
 /**
  * Fifteen context kinds cannot each get a hue a reader can tell apart, so bars color by group and the panel
@@ -104,7 +104,7 @@ export function fold(parts: ContextPart[], order: Group[]): Seg[] {
     kinds.set(p.kind, (kinds.get(p.kind) ?? 0) + p.tokens)
     byGroup.set(g, kinds)
   }
-  return order.flatMap(g => {
+  return order.flatMap((g) => {
     const kinds = byGroup.get(g)
     if (!kinds) return []
     const list = [...kinds]
@@ -147,7 +147,7 @@ export function viewSession(s: Session): SessionView {
     base,
     baseTokens,
     turns,
-    maxTotal: Math.max(1, ...turns.map(t => t.total)),
+    maxTotal: Math.max(1, ...turns.map((t) => t.total)),
     peak: top?.peak ?? baseTokens,
     peakMeasured: top?.measured ?? false,
     window: top?.turn.usage?.window ?? null, // the peak turn's own window, so "peak / window" is one call's numbers
@@ -164,7 +164,7 @@ export type Index = {
 export const turnKey = (id: string, index: number) => `${id}#${index}`
 
 export function indexGraph(graph: Graph): Index {
-  const sessions = new Map(graph.sessions.map(s => [s.id, s]))
+  const sessions = new Map(graph.sessions.map((s) => [s.id, s]))
   const bySession = new Map<string, Edge[]>()
   const byTurn = new Map<string, Edge[]>()
   const push = (map: Map<string, Edge[]>, key: string, e: Edge) => {

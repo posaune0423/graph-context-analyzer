@@ -1,7 +1,7 @@
 // Edges as cubic curves from the sender's turn row to the receiver's, routed again only for cards that move.
-import type { Edge } from "../lib/contract"
-import { type Card, CARD_W, HEAD_Y } from "./cards"
-import type { Box } from "./grid"
+import type { Edge } from "../lib/contract.ts"
+import { type Card, CARD_W, HEAD_Y } from "./cards.ts"
+import type { Box } from "./grid.ts"
 
 type Style = { color: string; dash: number[]; round?: true }
 
@@ -131,8 +131,9 @@ export function crosses(v: EdgeView, b: Box): boolean {
   const s = samples(v.p)
   for (let i = 0; i + 3 < s.length; i += 2) {
     const [ax, ay, bx, by] = [s[i], s[i + 1], s[i + 2], s[i + 3]]
-    if (Math.max(ax, bx) >= b.x0 && Math.min(ax, bx) <= b.x1 && Math.max(ay, by) >= b.y0 && Math.min(ay, by) <= b.y1)
+    if (Math.max(ax, bx) >= b.x0 && Math.min(ax, bx) <= b.x1 && Math.max(ay, by) >= b.y0 && Math.min(ay, by) <= b.y1) {
       return true
+    }
   }
   return false
 }

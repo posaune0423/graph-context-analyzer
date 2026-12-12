@@ -1,9 +1,12 @@
-import { Database } from "bun:sqlite"
+import { DatabaseSync } from "node:sqlite"
 import { Buffer } from "node:buffer"
-import { afterAll, beforeAll, describe, expect, test } from "bun:test"
+import { afterAll, beforeAll, describe, test } from "@std/testing/bdd"
+import { expect } from "@std/expect"
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { get } from "node:http"
 import os from "node:os"
 import path from "node:path"
+import process from "node:process"
 import { collect } from "../src/lib/graph.ts"
 import { parseClaude } from "../src/lib/claude.ts"
 import { parseTime, range } from "../src/lib/cli.ts"
@@ -27,13 +30,13 @@ const ID = {
 const MASCOT = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><circle cx="4" cy="4" r="4"/></svg>'
 const FROM = new Date("2026-12-11T10:00:00Z")
 const TO = new Date("2026-12-11T12:00:00Z")
-const ms = iso => new Date(iso).getTime()
+const ms = (iso) => new Date(iso).getTime()
 let root
 let graph
-const byId = id => graph.sessions.find(s => s.id === id)
+const byId = (id) => graph.sessions.find((s) => s.id === id)
 const jsonl = (file, entries) => {
   mkdirSync(path.dirname(file), { recursive: true })
-  writeFileSync(file, `${entries.map(e => JSON.stringify(e)).join("\n")}\n`)
+  writeFileSync(file, `${entries.map((e) => JSON.stringify(e)).join("\n")}\n`)
 }
 const claudeUser = (at, content, extra = {}) => ({
   type: "user",
@@ -217,7 +220,7 @@ function writeCodexChild(sessions) {
 }
 
 function writeCodex(sessions) {
-  const at = s => `2026-12-11T10:${s}Z`
+  const at = (s) => `2026-12-11T10:${s}Z`
   jsonl(path.join(sessions, "2026", "12", "11", `rollout-2026-12-11T19-10-00-${ID.workerThread}.jsonl`), [
     {
       timestamp: at("10:00"),
@@ -281,7 +284,8 @@ function writeCodex(sessions) {
         content: [
           {
             type: "input_text",
-            text: "You are working inside Orca, a multi-agent IDE. You are a dispatched worker.\n\n=== TASK ===\nBuild feature X",
+            text:
+              "You are working inside Orca, a multi-agent IDE. You are a dispatched worker.\n\n=== TASK ===\nBuild feature X",
           },
         ],
       },
@@ -356,10 +360,10 @@ function record(id, provider, handle, extra) {
 }
 function writeOrca(dir, botDir) {
   mkdirSync(dir, { recursive: true })
-  const s = new Database(path.join(dir, "agent-session-domain.db"))
-  s.run("create table agent_session_records (session_id text primary key, record_json text not null)")
-  s.run("create table journal_chat_state (session_id text primary key, epoch text)")
-  s.run(
+  const s = new DatabaseSync(path.join(dir, "agent-session-domain.db"))
+  s.exec("create table agent_session_records (session_id text primary key, record_json text not null)")
+  s.exec("create table journal_chat_state (session_id text primary key, epoch text)")
+  s.exec(
     "create table journal_items (session_id text, epoch text, item_id text, kind text, message_role text, hidden integer default 0, root integer default 1, sequence integer, sequence_index integer default 0, ordinal integer default 0, payload_json text)",
   )
   const rec = s.prepare("insert into agent_session_records values (?, ?)")
@@ -413,11 +417,11 @@ function writeOrca(dir, botDir) {
       { conversationName: "Yesterday", createdAt: ms("2026-12-11T01:00:00Z"), updatedAt: ms("2026-12-11T02:00:00Z") },
     ),
   )
-  s.run("insert into journal_chat_state values (?, 'e1')", [ID.agy])
+  s.prepare("insert into journal_chat_state values (?, 'e1')").run(ID.agy)
   const item = s.prepare(
     "insert into journal_items (session_id, epoch, item_id, kind, message_role, sequence, payload_json) values (?, 'e1', ?, ?, ?, ?, ?)",
   )
-  const blocks = text => [{ type: "text", text }]
+  const blocks = (text) => [{ type: "text", text }]
   item.run(
     ID.agy,
     "i1",
@@ -490,22 +494,21 @@ function writeOrca(dir, botDir) {
     }),
   )
   s.close()
-  const o = new Database(path.join(dir, "orchestration.db"))
-  o.run("create table runs (id text primary key, coordinator_orca_session_id text)")
-  o.run("create table tasks (id text primary key, task_title text, display_name text, spec text)")
-  o.run(
+  const o = new DatabaseSync(path.join(dir, "orchestration.db"))
+  o.exec("create table runs (id text primary key, coordinator_orca_session_id text)")
+  o.exec("create table tasks (id text primary key, task_title text, display_name text, spec text)")
+  o.exec(
     "create table dispatch_contexts (id text primary key, run_id text, task_id text, assignee_handle text, assignee_orca_session_id text, creator_orca_session_id text, creator_dispatch_id text, created_at text)",
   )
-  o.run(
+  o.exec(
     "create table messages (id text, from_handle text, to_handle text, subject text, body text, type text, created_at text)",
   )
   // run_1's coordinator was cleared when its chat closed; its dispatches still name the coordinator.
-  o.run("insert into runs values ('run_1', null)")
-  o.run("insert into tasks values ('task_1', 'Feature X', null, 'Build feature X')")
-  o.run(
+  o.exec("insert into runs values ('run_1', null)")
+  o.exec("insert into tasks values ('task_1', 'Feature X', null, 'Build feature X')")
+  o.prepare(
     "insert into dispatch_contexts values ('ctx_1', 'run_1', 'task_1', 'structworker_w1', ?, ?, null, '2026-12-11 10:09:00')",
-    [ID.worker, ID.coord],
-  )
+  ).run(ID.worker, ID.coord)
   const msg = o.prepare("insert into messages values (?, ?, ?, ?, ?, ?, ?)")
   msg.run("m1", "structworker_w1", "run:run_1", "done", "Feature X shipped", "worker_done", "2026-12-11 10:39:58")
   msg.run("m2", "structworker_w1", "run:run_1", "", "", "heartbeat", "2026-12-11 10:30:00")
@@ -552,7 +555,7 @@ beforeAll(async () => {
 afterAll(() => rmSync(root, { recursive: true, force: true }))
 describe("collect", () => {
   test("includes sessions active in the range, with roles from Orca", () => {
-    const roles = Object.fromEntries(graph.sessions.map(s => [s.id, s.role]))
+    const roles = Object.fromEntries(graph.sessions.map((s) => [s.id, s.role]))
     expect(roles).toEqual({
       [ID.coord]: "bot",
       [ID.worker]: "worker",
@@ -572,23 +575,23 @@ describe("collect", () => {
   test("keeps whole-session turn indexes and counts the turns before the range", () => {
     const coord = byId(ID.coord)
     expect(coord.turnsBefore).toBe(1)
-    expect(coord.turns.map(t => t.index)).toEqual([1, 2])
+    expect(coord.turns.map((t) => t.index)).toEqual([1, 2])
     expect(coord.turns[0].prompt).toBe("ship feature X")
-    expect(Object.values(graph.blobs).some(b => b.includes("old work"))).toBe(false)
+    expect(Object.values(graph.blobs).some((b) => b.includes("old work"))).toBe(false)
   })
   test("decomposes the Claude base context into system sections, tools, instructions, memory and skills", () => {
-    const base = Object.fromEntries(byId(ID.coord).base.map(p => [p.kind, p]))
-    expect(base.system.items?.map(i => i.label).sort()).toEqual(["(preamble)", "Harness", "Memory"])
-    expect(base.tools.items?.map(i => i.label).sort()).toEqual(["Bash", "Read"])
+    const base = Object.fromEntries(byId(ID.coord).base.map((p) => [p.kind, p]))
+    expect(base.system.items?.map((i) => i.label).sort()).toEqual(["(preamble)", "Harness", "Memory"])
+    expect(base.tools.items?.map((i) => i.label).sort()).toEqual(["Bash", "Read"])
     expect(base.instructions.items?.[0].label).toContain("CLAUDE.md")
     expect(base.memory.items?.[0].label).toContain("MEMORY.md")
-    expect(base.skills.items?.map(i => i.label).sort()).toEqual(["alpha", "beta"])
+    expect(base.skills.items?.map((i) => i.label).sort()).toEqual(["alpha", "beta"])
   })
   test("records what each Claude turn added and its measured usage", () => {
     const turn = byId(ID.coord).turns[0]
-    const kinds = turn.added.map(p => p.kind)
+    const kinds = turn.added.map((p) => p.kind)
     expect(kinds).toEqual(expect.arrayContaining(["prompt", "hook", "skill", "tool-result", "output"]))
-    expect(turn.added.find(p => p.kind === "skill")?.label).toBe("skill · alpha")
+    expect(turn.added.find((p) => p.kind === "skill")?.label).toBe("skill · alpha")
     expect(turn.usage).toMatchObject({
       requests: 2,
       peak: 5020,
@@ -597,29 +600,29 @@ describe("collect", () => {
       cacheWrite: 0,
       output: 130,
     })
-    expect(turn.tools.map(t => t.name).sort()).toEqual(["Agent", "Read"])
+    expect(turn.tools.map((t) => t.name).sort()).toEqual(["Agent", "Read"])
   })
   test("decomposes the Codex worker: base instructions, tools, skills, AGENTS.md, and the real prompt", () => {
     const worker = byId(ID.worker)
-    const kinds = worker.base.map(p => p.kind).sort()
+    const kinds = worker.base.map((p) => p.kind).sort()
     expect(kinds).toEqual(["environment", "instructions", "skills", "system", "tools"])
     expect(
       worker.base
-        .find(p => p.kind === "skills")
-        ?.items?.map(i => i.label)
+        .find((p) => p.kind === "skills")
+        ?.items?.map((i) => i.label)
         .sort(),
     ).toEqual(["(preamble)", "delta", "gamma"])
     const [turn] = worker.turns
     expect(turn.prompt).toBe("Build feature X")
-    const dispatch = turn.added.find(p => p.kind === "message")
-    expect(dispatch?.items?.map(i => i.label).sort()).toEqual(["Orca worker preamble", "task"])
+    const dispatch = turn.added.find((p) => p.kind === "message")
+    expect(dispatch?.items?.map((i) => i.label).sort()).toEqual(["Orca worker preamble", "task"])
     expect(turn.tools).toEqual(
       expect.arrayContaining([
         { name: "exec:exec_command", count: 1 },
         { name: "exec_command", count: 1 },
       ]),
     )
-    expect(turn.added.find(p => p.kind === "skill")?.label).toBe("skill · gamma")
+    expect(turn.added.find((p) => p.kind === "skill")?.label).toBe("skill · gamma")
     expect(turn.usage).toMatchObject({
       requests: 2,
       peak: 12000,
@@ -635,10 +638,10 @@ describe("collect", () => {
     expect(turn.prompt).toBe("translate the docs")
     expect(turn.tools).toEqual([{ name: "execute", count: 1 }])
     expect(turn.usage).toMatchObject({ peak: 25000, window: 1048576 })
-    expect(turn.added.find(p => p.kind === "tool-result")?.tokens).toBe(1000)
+    expect(turn.added.find((p) => p.kind === "tool-result")?.tokens).toBe(1000)
   })
   test("anchors dispatch and report edges to the turns that sent and received them", () => {
-    const edge = kind => graph.edges.find(e => e.kind === kind)
+    const edge = (kind) => graph.edges.find((e) => e.kind === kind)
     expect(edge("dispatch")).toMatchObject({
       from: ID.coord,
       to: ID.worker,
@@ -655,17 +658,17 @@ describe("collect", () => {
       subject: "done",
     })
     expect(byId(ID.coord).turns[1].from).toBe(ID.worker)
-    expect(byId(ID.coord).turns[1].prompt).toStartWith("Subject: done")
-    expect(graph.edges.filter(e => e.kind === "status").map(e => e.from)).toEqual(["orca:items"])
+    expect(byId(ID.coord).turns[1].prompt.startsWith("Subject: done")).toBe(true)
+    expect(graph.edges.filter((e) => e.kind === "status").map((e) => e.from)).toEqual(["orca:items"])
   })
   test("links a Claude subagent both ways", () => {
-    expect(graph.edges.find(e => e.kind === "subagent")).toMatchObject({
+    expect(graph.edges.find((e) => e.kind === "subagent")).toMatchObject({
       from: ID.coord,
       to: "claude-sub:sub1",
       fromTurn: 1,
       toTurn: 0,
     })
-    expect(graph.edges.find(e => e.kind === "subagent_done")).toMatchObject({
+    expect(graph.edges.find((e) => e.kind === "subagent_done")).toMatchObject({
       from: "claude-sub:sub1",
       to: ID.coord,
       toTurn: 1,
@@ -675,17 +678,17 @@ describe("collect", () => {
   test("every blob a part or edge points at is present", () => {
     const keys = [
       ...graph.sessions
-        .flatMap(s => [...s.base, ...s.turns.flatMap(t => t.added)])
-        .flatMap(p => [p.blob, ...(p.items ?? []).map(i => i.blob)]),
-      ...graph.edges.map(e => e.blob),
-    ].filter(k => k !== null)
-    for (const k of keys) expect(graph.blobs[k]).toBeString()
+        .flatMap((s) => [...s.base, ...s.turns.flatMap((t) => t.added)])
+        .flatMap((p) => [p.blob, ...(p.items ?? []).map((i) => i.blob)]),
+      ...graph.edges.map((e) => e.blob),
+    ].filter((k) => k !== null)
+    for (const k of keys) expect(typeof graph.blobs[k]).toBe("string")
     expect(Object.keys(graph.blobs).length).toBe(new Set(keys).size)
   })
 })
 
 describe("renderBoard", () => {
-  const dataOf = html => {
+  const dataOf = (html) => {
     const m = /<script type="application\/json" id="graph-data">([\s\S]*?)<\/script>/.exec(html)
     return m && JSON.parse(m[1])
   }
@@ -693,7 +696,7 @@ describe("renderBoard", () => {
   test("inlines the graph so it round-trips, and transcript text cannot close the script tag", async () => {
     const html = await renderBoard(graph)
     expect(dataOf(html)).toEqual(graph)
-    expect(Object.values(graph.blobs).some(b => b.includes("</script><img"))).toBe(true)
+    expect(Object.values(graph.blobs).some((b) => b.includes("</script><img"))).toBe(true)
     expect(html).not.toContain("</script><img")
   })
 
@@ -710,7 +713,7 @@ describe("renderBoard", () => {
 })
 
 describe("turn previews", () => {
-  const lines = entries => entries.map(e => JSON.stringify(e)).join("\n")
+  const lines = (entries) => entries.map((e) => JSON.stringify(e)).join("\n")
 
   test("a Codex child thread shows the task mail it was started with", () => {
     const s = parseCodex(
@@ -760,28 +763,35 @@ describe("turn previews", () => {
   })
 })
 
+function gtaCommand(args) {
+  return new Deno.Command(Deno.execPath(), {
+    args: [
+      "run",
+      "-A",
+      path.join(import.meta.dirname, "..", "src", "cli.ts"),
+      ...args,
+      "--orca-dir",
+      path.join(root, "orca"),
+      "--claude-dir",
+      path.join(root, "claude"),
+      "--codex-dir",
+      path.join(root, "codex"),
+      "--bots-dir",
+      path.join(root, "bots"),
+      "--orca-app",
+      path.join(root, "no-orca-app"),
+    ],
+    stdout: "piped",
+    stderr: "inherit",
+  })
+}
+
 describe("gta serve", () => {
   let proc
   let base
 
   beforeAll(async () => {
-    const script = path.join(import.meta.dirname, "..", "src", "cli.ts")
-    proc = Bun.spawn(
-      [
-        "bun",
-        script,
-        "serve",
-        "--port",
-        "0",
-        "--orca-dir",
-        path.join(root, "orca"),
-        "--claude-dir",
-        path.join(root, "claude"),
-      ]
-        .concat(["--codex-dir", path.join(root, "codex"), "--bots-dir", path.join(root, "bots")])
-        .concat(["--orca-app", path.join(root, "no-orca-app")]),
-      { stdout: "pipe", stderr: "inherit" },
-    )
+    proc = gtaCommand(["serve", "--port", "0"]).spawn()
     const reader = proc.stdout.getReader()
     let out = ""
     while (!/board\s+(\S+)/.test(out)) {
@@ -792,15 +802,20 @@ describe("gta serve", () => {
     base = /board\s+(\S+)/.exec(out)[1]
   })
 
-  afterAll(() => proc?.kill())
+  afterAll(async () => {
+    if (proc) {
+      proc.kill()
+      await proc.status
+    }
+  })
 
   test("collects the period the board asks for", async () => {
     const res = await fetch(`${base}graph.json?from=${FROM.toISOString()}&to=${TO.toISOString()}`)
     const g = await res.json()
     expect(g.range).toEqual({ from: FROM.toISOString(), to: TO.toISOString() })
-    expect(g.sessions.map(s => s.id)).toContain(ID.coord)
+    expect(g.sessions.map((s) => s.id)).toContain(ID.coord)
     const early = await (await fetch(`${base}graph.json?from=2026-12-11T09:00:00Z&to=2026-12-11T09:45:00Z`)).json()
-    expect(early.sessions.map(s => s.id)).toEqual([ID.coord])
+    expect(early.sessions.map((s) => s.id)).toEqual([ID.coord])
   })
 
   test("serves the board marked live, and rejects a range it cannot read", async () => {
@@ -818,7 +833,7 @@ describe("gta serve", () => {
     const light = await (await fetch(`${base}graph.json?${q}&blobs=0`)).json()
     expect(light.blobs).toEqual({})
     expect(light.sessions).toEqual(full.sessions)
-    const key = light.edges.find(e => e.kind === "dispatch").blob
+    const key = light.edges.find((e) => e.kind === "dispatch").blob
     const text = await fetch(`${base}blob/${encodeURIComponent(key)}`)
     expect(text.headers.get("content-type")).toContain("text/plain")
     expect(await text.text()).toBe("Build feature X")
@@ -827,8 +842,13 @@ describe("gta serve", () => {
 
   test("refuses a request whose Host is not this loopback address", async () => {
     const port = new URL(base).port
-    const res = await fetch(`${base}graph.json`, { headers: { host: `attacker.example:${port}` } })
-    expect(res.status).toBe(403)
+    const status = await new Promise((resolve, reject) => {
+      get(`${base}graph.json`, { headers: { host: `attacker.example:${port}` } }, (res) => {
+        res.resume()
+        resolve(res.statusCode)
+      }).on("error", reject)
+    })
+    expect(status).toBe(403)
     expect((await fetch(`http://localhost:${port}/blob/not-a-key`)).status).toBe(404)
   })
 })
@@ -837,28 +857,28 @@ describe("board filters", () => {
   test("a period keeps the overlapping turns, counts the cut ones, and drops edges sent outside it", () => {
     expect(byPeriod(graph, graph.range)).toBe(graph)
     const cut = byPeriod(graph, { from: "2026-12-11T10:30:00Z", to: "2026-12-11T12:00:00Z" })
-    const coord = cut.sessions.find(s => s.id === ID.coord)
-    expect(coord.turns.map(t => t.index)).toEqual([2])
+    const coord = cut.sessions.find((s) => s.id === ID.coord)
+    expect(coord.turns.map((t) => t.index)).toEqual([2])
     expect(coord.turnsBefore).toBe(2)
-    const ids = new Set(cut.sessions.map(s => s.id))
+    const ids = new Set(cut.sessions.map((s) => s.id))
     for (const e of cut.edges) {
       expect(e.at >= "2026-12-11T10:30:00Z" && e.at <= "2026-12-11T12:00:00Z").toBe(true)
       expect(ids.has(e.from) && ids.has(e.to)).toBe(true)
     }
-    expect(cut.edges.map(e => e.kind)).toContain("worker_done")
-    expect(cut.edges.map(e => e.kind)).not.toContain("dispatch")
+    expect(cut.edges.map((e) => e.kind)).toContain("worker_done")
+    expect(cut.edges.map((e) => e.kind)).not.toContain("dispatch")
   })
 
   test("hiding a provider removes its sessions and every edge that touches them", () => {
     const noCodex = byProvider(graph, new Set(["codex"]))
-    expect(noCodex.sessions.some(s => s.provider === "codex")).toBe(false)
-    expect(noCodex.edges.some(e => e.from === ID.worker || e.to === ID.worker)).toBe(false)
-    expect(noCodex.edges.some(e => e.kind === "subagent")).toBe(true)
+    expect(noCodex.sessions.some((s) => s.provider === "codex")).toBe(false)
+    expect(noCodex.edges.some((e) => e.from === ID.worker || e.to === ID.worker)).toBe(false)
+    expect(noCodex.edges.some((e) => e.kind === "subagent")).toBe(true)
   })
 })
 
 describe("review fixes", () => {
-  const lines = entries => entries.map(e => JSON.stringify(e)).join("\n")
+  const lines = (entries) => entries.map((e) => JSON.stringify(e)).join("\n")
 
   test("a bot folder whose name is a prefix of another does not claim its sessions", () => {
     expect(byId(ID.coord).subtitle).toBe("Tech Lead")
@@ -867,7 +887,7 @@ describe("review fixes", () => {
   test("a Claude child inside the range is kept when its parent's turns are all before it", () => {
     const child = byId("claude-sub:orphan1")
     expect(child.parentId).toBeNull()
-    expect(graph.edges.some(e => e.from === child.id || e.to === child.id)).toBe(false)
+    expect(graph.edges.some((e) => e.from === child.id || e.to === child.id)).toBe(false)
   })
 
   test("history from turns before the range is carried into the first turn shown", () => {
@@ -886,7 +906,7 @@ describe("review fixes", () => {
   test("an unreadable Orca store leaves the native transcripts and a warning", async () => {
     const broken = path.join(root, "broken-orca")
     mkdirSync(broken)
-    new Database(path.join(broken, "agent-session-domain.db")).close()
+    new DatabaseSync(path.join(broken, "agent-session-domain.db")).close()
     const g = await collect({
       from: FROM,
       to: TO,
@@ -896,8 +916,8 @@ describe("review fixes", () => {
       botsDir: path.join(root, "bots"),
       orcaAssets: null,
     })
-    expect(g.sessions.map(s => s.id)).toContain(`claude:${ID.coordNative}`)
-    expect(g.warnings.some(w => w.startsWith("Orca sessions:"))).toBe(true)
+    expect(g.sessions.map((s) => s.id)).toContain(`claude:${ID.coordNative}`)
+    expect(g.warnings.some((w) => w.startsWith("Orca sessions:"))).toBe(true)
   })
 
   test("Codex turns end where their own records end, keep reply-only turns, and keep bracketed prompts", () => {
@@ -928,7 +948,7 @@ describe("review fixes", () => {
       ]),
       new BlobStore(),
     )
-    expect(s.turns.map(t => [t.prompt, t.endedAt])).toEqual([
+    expect(s.turns.map((t) => [t.prompt, t.endedAt])).toEqual([
       ["[urgent] Fix the test", "2026-12-11T10:01:00Z"],
       ["", "2026-12-11T13:00:05Z"],
     ])
@@ -954,14 +974,14 @@ describe("review fixes", () => {
       ]),
       new BlobStore(),
     )
-    expect(s.turns[0].added.find(p => p.kind === "skill")?.label).toBe("skill · delta")
+    expect(s.turns[0].added.find((p) => p.kind === "skill")?.label).toBe("skill · delta")
   })
 
   test("repeated injections fold only when their text matches", () => {
     const t = new TurnBuilder("2026-12-11T10:00:00Z")
-    const part = blob => ({ kind: "harness", label: "reminder", tokens: 5, blob })
+    const part = (blob) => ({ kind: "harness", label: "reminder", tokens: 5, blob })
     t.added.push(part("a"), part("a"), part("b"))
-    expect(t.build(() => null).added.map(p => [p.label, p.blob])).toEqual([
+    expect(t.build(() => null).added.map((p) => [p.label, p.blob])).toEqual([
       ["reminder ×2", "a"],
       ["reminder", "b"],
     ])
@@ -981,7 +1001,8 @@ describe("review fixes", () => {
         ])
       }
     } finally {
-      process.env.TZ = tz
+      if (tz === undefined) delete process.env.TZ
+      else process.env.TZ = tz
     }
     expect(() => parseTime("2026-02-30", false)).toThrow("No such date")
     expect(() => range({ to: "2026-12-11T12:00:00Z", last: "2500000000h" })).toThrow("--last")
@@ -992,9 +1013,7 @@ describe("review fixes", () => {
     const json = path.join(root, "graph.json")
     writeFileSync(out, "old")
     chmodSync(out, 0o644)
-    const run = Bun.spawnSync([
-      "bun",
-      path.join(import.meta.dirname, "..", "src", "cli.ts"),
+    const run = gtaCommand([
       "build",
       "--from",
       FROM.toISOString(),
@@ -1004,27 +1023,19 @@ describe("review fixes", () => {
       out,
       "--json",
       json,
-      "--orca-dir",
-      path.join(root, "orca"),
-      "--claude-dir",
-      path.join(root, "claude"),
-      "--codex-dir",
-      path.join(root, "codex"),
-      "--bots-dir",
-      path.join(root, "bots"),
-    ])
-    expect(run.exitCode).toBe(0)
+    ]).outputSync()
+    expect(run.code).toBe(0)
     expect(statSync(out).mode & 0o777).toBe(0o600)
     expect(statSync(json).mode & 0o777).toBe(0o600)
   })
 })
 
 describe("second review round", () => {
-  const lines = entries => entries.map(e => JSON.stringify(e)).join("\n")
+  const lines = (entries) => entries.map((e) => JSON.stringify(e)).join("\n")
 
   test("a Codex child that has not recorded finishing gets its spawn edge but no return", () => {
     const child = `codex:${ID.codexChild}`
-    expect(graph.edges.filter(e => e.from === child || e.to === child).map(e => e.kind)).toEqual(["subagent"])
+    expect(graph.edges.filter((e) => e.from === child || e.to === child).map((e) => e.kind)).toEqual(["subagent"])
   })
 
   test("a Codex thread is finished only until it starts another turn", () => {
@@ -1063,35 +1074,25 @@ describe("second review round", () => {
       ]),
       new BlobStore(),
     )
-    expect(s.turns[0].added.find(p => p.kind === "skill")?.label).toBe("skill · delta")
+    expect(s.turns[0].added.find((p) => p.kind === "skill")?.label).toBe("skill · delta")
   })
 
   test("a listing's count leaves out its preamble", () => {
-    expect(byId(ID.worker).base.find(p => p.kind === "skills")?.label).toBe("skills (2)")
+    expect(byId(ID.worker).base.find((p) => p.kind === "skills")?.label).toBe("skills (2)")
   })
 
   test("gta serve collects the page's period again when a text is not in its cache", async () => {
-    const script = path.join(import.meta.dirname, "..", "src", "cli.ts")
-    const proc = Bun.spawn(
-      [
-        "bun",
-        script,
-        "serve",
-        "--port",
-        "0",
-        "--orca-dir",
-        path.join(root, "orca"),
-        "--claude-dir",
-        path.join(root, "claude"),
-      ].concat(["--codex-dir", path.join(root, "codex"), "--bots-dir", path.join(root, "bots")]),
-      { stdout: "pipe", stderr: "inherit" },
-    )
+    const proc = gtaCommand(["serve", "--port", "0"]).spawn()
     try {
       const reader = proc.stdout.getReader()
       let out = ""
-      while (!/board\s+(\S+)/.test(out)) out += new TextDecoder().decode((await reader.read()).value)
+      while (!/board\s+(\S+)/.test(out)) {
+        const { value, done } = await reader.read()
+        if (done) throw new Error(`gta serve exited: ${out}`)
+        out += new TextDecoder().decode(value)
+      }
       const base = /board\s+(\S+)/.exec(out)[1]
-      const key = graph.edges.find(e => e.kind === "dispatch").blob
+      const key = graph.edges.find((e) => e.kind === "dispatch").blob
       // A fresh server holds no text yet.
       expect((await fetch(`${base}blob/${encodeURIComponent(key)}`)).status).toBe(404)
       const res = await fetch(
@@ -1100,6 +1101,7 @@ describe("second review round", () => {
       expect(await res.text()).toBe("Build feature X")
     } finally {
       proc.kill()
+      await proc.status
     }
   })
 })

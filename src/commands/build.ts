@@ -2,13 +2,15 @@
 import { closeSync, fchmodSync, mkdirSync, openSync, statSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
+import process from "node:process"
 import { parseArgs } from "node:util"
-import { RANGE_OPTIONS, range, SOURCE_OPTIONS, SOURCE_USAGE, sources } from "../lib/cli"
-import type { Graph } from "../lib/contract"
-import { collect } from "../lib/graph"
-import { renderBoard } from "../lib/render"
+import { openBrowser, range, RANGE_OPTIONS, SOURCE_OPTIONS, SOURCE_USAGE, sources } from "../lib/cli.ts"
+import type { Graph } from "../lib/contract.ts"
+import { collect } from "../lib/graph.ts"
+import { renderBoard } from "../lib/render.ts"
 
-const USAGE = `Usage: gta build [--from <time>] [--to <time>] [--last <N>m|h|d] [--out <file.html>] [--json <file.json>] [--open]
+const USAGE =
+  `Usage: gta build [--from <time>] [--to <time>] [--last <N>m|h|d] [--out <file.html>] [--json <file.json>] [--open]
 
 Times are local: 2026-12-11, "2026-12-11 09:30", or ISO 8601. A bare date in --to means the end of that day.
 Default range: the last 24 hours. Default output: ~/.cache/graph-context-analyzer/<from>_<to>.html
@@ -75,12 +77,14 @@ export async function build(argv: string[]): Promise<void> {
       .join(", ")
   console.log(`range     ${from.toLocaleString()} – ${to.toLocaleString()}`)
   console.log(
-    `sessions  ${graph.sessions.length} (${count(graph.sessions, s => s.provider)}; ${count(graph.sessions, s => s.role)})`,
+    `sessions  ${graph.sessions.length} (${count(graph.sessions, (s) => s.provider)}; ${
+      count(graph.sessions, (s) => s.role)
+    })`,
   )
   console.log(`turns     ${graph.sessions.reduce((n, s) => n + s.turns.length, 0)}`)
-  console.log(`edges     ${graph.edges.length}${graph.edges.length ? ` (${count(graph.edges, e => e.kind)})` : ""}`)
+  console.log(`edges     ${graph.edges.length}${graph.edges.length ? ` (${count(graph.edges, (e) => e.kind)})` : ""}`)
   for (const w of graph.warnings) console.log(`warning   ${w}`)
   console.log(`board     ${out} (${(statSync(out).size / 1_048_576).toFixed(1)} MB)`)
 
-  if (args.open) Bun.spawn([process.platform === "darwin" ? "open" : "xdg-open", out])
+  if (args.open) openBrowser(out)
 }

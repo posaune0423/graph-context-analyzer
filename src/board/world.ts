@@ -1,11 +1,11 @@
 // Everything the board draws for one graph, as data: cards with their places, edges with their curves, and
 // the grids that find them by position. Building again replaces it all; nothing here touches the DOM.
-import type { Edge, Graph } from "../lib/contract"
-import { buildCard, type Card, CARD_W, rowAt } from "./cards"
-import { buildEdges, distance, type EdgeView, route } from "./edges"
-import { type Box, Grid, overlaps } from "./grid"
-import { layout } from "./layout"
-import { type Index, indexGraph, type SessionView, viewSession } from "./model"
+import type { Edge, Graph } from "../lib/contract.ts"
+import { buildCard, type Card, CARD_W, rowAt } from "./cards.ts"
+import { buildEdges, distance, type EdgeView, route } from "./edges.ts"
+import { type Box, Grid, overlaps } from "./grid.ts"
+import { layout } from "./layout.ts"
+import { type Index, indexGraph, type SessionView, viewSession } from "./model.ts"
 
 export type World = {
   graph: Graph
@@ -27,7 +27,7 @@ export const boxOf = (c: Card): Box => ({ x0: c.x, y0: c.y, x1: c.x + CARD_W, y1
 
 export function buildWorld(graph: Graph, aspect: number): World {
   const index = indexGraph(graph)
-  const views = new Map(graph.sessions.map(x => [x.id, viewSession(x)]))
+  const views = new Map(graph.sessions.map((x) => [x.id, viewSession(x)]))
   const childrenOf = new Map<string, string[]>()
   for (const x of graph.sessions) {
     if (!x.parentId) continue
@@ -39,7 +39,7 @@ export function buildWorld(graph: Graph, aspect: number): World {
   const cards = new Map<string, Card>()
   for (const v of views.values()) cards.set(v.s.id, buildCard(v))
   const positions = layout(
-    [...cards.values()].map(c => ({
+    [...cards.values()].map((c) => ({
       id: c.view.s.id,
       startedAt: c.view.s.startedAt,
       parentId: c.view.s.parentId,
@@ -73,12 +73,12 @@ export function buildWorld(graph: Graph, aspect: number): World {
     graph,
     index,
     views,
-    edgesById: new Map(graph.edges.map(e => [e.id, e])),
+    edgesById: new Map(graph.edges.map((e) => [e.id, e])),
     childrenOf,
     cards,
     raised: [],
     edgeViews,
-    edgeViewById: new Map(edgeViews.map(v => [v.e.id, v])),
+    edgeViewById: new Map(edgeViews.map((v) => [v.e.id, v])),
     edgesOfCard,
     cardGrid,
     edgeGrid,
@@ -124,8 +124,8 @@ export function hitAt(w: World, x: number, y: number, tol: number): Hit | null {
   const at = { x0: x, y0: y, x1: x, y1: y }
   // Raised cards first, topmost first, by where they are now: one moved mid-drag is filed in the grid
   // only once it rests, so the grid may still hold its old box.
-  let top: Card | null = w.raised.findLast(c => overlaps(boxOf(c), at)) ?? null
-  if (!top) for (const c of w.cardGrid.query(at)) if (overlaps(boxOf(c), at)) top = c
+  let top: Card | null = w.raised.findLast((c) => overlaps(boxOf(c), at)) ?? null
+  if (!top) { for (const c of w.cardGrid.query(at)) if (overlaps(boxOf(c), at)) top = c }
   if (top) return { kind: "card", card: top, row: rowAt(top, y - top.y) }
   let best: EdgeView | null = null
   let bestD = tol

@@ -1,11 +1,11 @@
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs"
 import path from "node:path"
-import { parseClaude, type SubagentMeta } from "./claude"
-import { parseCodex, ROLLOUT_ID } from "./codex"
-import { carryAfter, type Edge, type EdgeKind, type Graph, type Role, type Session, type Turn } from "./contract"
-import { Orca, type OrcaSession, type RawEdge } from "./orca"
-import { BlobStore, cut, referencedBlobs } from "./parts"
-import type { RawSession } from "./raw"
+import { parseClaude, type SubagentMeta } from "./claude.ts"
+import { parseCodex, ROLLOUT_ID } from "./codex.ts"
+import { carryAfter, type Edge, type EdgeKind, type Graph, type Role, type Session, type Turn } from "./contract.ts"
+import { Orca, type OrcaSession, type RawEdge } from "./orca.ts"
+import { BlobStore, cut, referencedBlobs } from "./parts.ts"
+import type { RawSession } from "./raw.ts"
 
 export type CollectOptions = {
   from: Date
@@ -75,7 +75,7 @@ type Bot = { dir: string; name: string; picture: string | null }
 
 function bots(botsDir: string): Bot[] {
   if (!existsSync(botsDir)) return []
-  return readdirSync(botsDir, { withFileTypes: true }).flatMap(d => {
+  return readdirSync(botsDir, { withFileTypes: true }).flatMap((d) => {
     const file = path.join(botsDir, d.name, "bot.json")
     if (!d.isDirectory() || !existsSync(file)) return []
     try {
@@ -95,7 +95,7 @@ function pictureUrl(picture: string, assets: string | null): string | null {
   if (!mascot || !assets || !existsSync(assets)) return null
   const names = readdirSync(assets)
   for (const ext of [".svg", ".webp", ".png"]) {
-    const name = names.find(n => new RegExp(`^${mascot}-[A-Za-z0-9_-]{8}\\${ext}$`).test(n))
+    const name = names.find((n) => new RegExp(`^${mascot}-[A-Za-z0-9_-]{8}\\${ext}$`).test(n))
     if (name) return `data:${MIME[ext]};base64,${readFileSync(path.join(assets, name)).toString("base64")}`
   }
   return null
@@ -132,10 +132,11 @@ function turnAt(s: Session, at: string): number | null {
 /** The receiver's turn the message started: the first one at or after `at`, preferring one sent by `sender`. */
 function turnStartedBy(s: Session, at: string, sender: string): number | null {
   const since = new Date(new Date(at).getTime() - DELIVERY_SLACK_MS).toISOString()
-  const later = s.turns.filter(t => t.startedAt >= since)
-  return (later.find(t => t.from === sender) ?? later[0])?.index ?? null
+  const later = s.turns.filter((t) => t.startedAt >= since)
+  return (later.find((t) => t.from === sender) ?? later[0])?.index ?? null
 }
 
+// deno-lint-ignore require-await -- Keep the promise contract for the live server and its refills.
 export async function collect(o: CollectOptions): Promise<Graph> {
   const from = o.from.toISOString()
   const to = o.to.toISOString()
@@ -218,14 +219,14 @@ export async function collect(o: CollectOptions): Promise<Graph> {
     const raw = claude
       ? read(claude, parseClaude)
       : codex
-        ? read(codex, parseCodex)
-        : fromOrca(`journal of ${s.id}`, () => orca!.journalSession(s, store), null)
+      ? read(codex, parseCodex)
+      : fromOrca(`journal of ${s.id}`, () => orca!.journalSession(s, store), null)
     if (!raw) continue
     raw.title = s.title ?? raw.title
     raw.model ??= s.model
     raw.cwd = s.cwd ?? raw.cwd
     const cwd = raw.cwd ? real(raw.cwd) : null
-    const bot = botDirs.find(b => cwd && (cwd === b.dir || cwd.startsWith(`${b.dir}${path.sep}`)))
+    const bot = botDirs.find((b) => cwd && (cwd === b.dir || cwd.startsWith(`${b.dir}${path.sep}`)))
     add(s.id, raw, bot ? "bot" : "chat", bot ? { subtitle: bot.name, avatar: picture(bot) } : {})
   }
 
@@ -253,7 +254,7 @@ export async function collect(o: CollectOptions): Promise<Graph> {
     if (!existsSync(dir)) continue
     const parentId = byNative.get(`claude:${parentNative}`)
     const parent = parentId ? built.get(parentId) : undefined
-    for (const f of list(dir, warnings).filter(f => /^agent-.+\.jsonl$/.test(f))) {
+    for (const f of list(dir, warnings).filter((f) => /^agent-.+\.jsonl$/.test(f))) {
       const file = path.join(dir, f)
       if (mtime(file) < since) continue
       const raw = read(file, parseClaude)
@@ -270,10 +271,10 @@ export async function collect(o: CollectOptions): Promise<Graph> {
       add(id, raw, "subagent", { parentId: parent?.session.id ?? null })
       const child = built.get(id)?.session
       if (!child || !parent) continue
-      const spawn = parent.raw.spawns.find(s => s.toolUseId === meta.toolUseId)
-      const back = parent.raw.returns.find(r => r.toolUseId === meta.toolUseId)
+      const spawn = parent.raw.spawns.find((s) => s.toolUseId === meta.toolUseId)
+      const back = parent.raw.returns.find((r) => r.toolUseId === meta.toolUseId)
       const keep = (i: number | undefined) =>
-        i !== undefined && parent.session.turns.some(t => t.index === i) ? i : null
+        i !== undefined && parent.session.turns.some((t) => t.index === i) ? i : null
       edges.push(
         link(
           "subagent",
@@ -285,7 +286,7 @@ export async function collect(o: CollectOptions): Promise<Graph> {
           meta.description,
         ),
       )
-      if (back)
+      if (back) {
         edges.push(
           link(
             "subagent_done",
@@ -297,6 +298,7 @@ export async function collect(o: CollectOptions): Promise<Graph> {
             meta.description,
           ),
         )
+      }
     }
   }
 
@@ -320,24 +322,25 @@ export async function collect(o: CollectOptions): Promise<Graph> {
     )
     // The return only when the child recorded finishing; a child still running has not returned anything.
     const done = raw.finishedAt
-    if (done && done <= to)
+    if (done && done <= to) {
       edges.push(
         link("subagent_done", child, parent, done, child.turns.at(-1)!.index, turnAt(parent, done), child.title),
       )
+    }
   }
 
   // 5. Orca mail and dispatches, anchored to the turns that sent and received them.
   const resolveHandle = orca
     ? fromOrca(
-        "addresses",
-        () => orca.resolver(),
-        () => null,
-      )
+      "addresses",
+      () => orca.resolver(),
+      () => null,
+    )
     : () => null
   const toSession = (id: string | null) => (id?.startsWith("native:") ? (byNative.get(id.slice(7)) ?? null) : id)
   for (const b of built.values()) {
     b.raw.turns.forEach((t, i) => {
-      const turn = b.session.turns.find(x => x.index === i)
+      const turn = b.session.turns.find((x) => x.index === i)
       if (turn && t.fromHandle) turn.from = toSession(resolveHandle(t.fromHandle))
     })
   }
@@ -372,9 +375,9 @@ export async function collect(o: CollectOptions): Promise<Graph> {
   if (dropped) warnings.push(`${dropped} Orca messages had an end outside the range or unknown to this machine`)
   orca?.close()
 
-  const sessions = [...built.values()].map(b => b.session).sort((a, b) => a.startedAt.localeCompare(b.startedAt))
-  const parts = sessions.flatMap(s => [...s.base, ...s.turns.flatMap(t => t.added)])
-  const keys = [...parts.flatMap(p => [p.blob, ...(p.items ?? []).map(i => i.blob)]), ...edges.map(e => e.blob)]
+  const sessions = [...built.values()].map((b) => b.session).sort((a, b) => a.startedAt.localeCompare(b.startedAt))
+  const parts = sessions.flatMap((s) => [...s.base, ...s.turns.flatMap((t) => t.added)])
+  const keys = [...parts.flatMap((p) => [p.blob, ...(p.items ?? []).map((i) => i.blob)]), ...edges.map((e) => e.blob)]
   return {
     version: 1,
     range: { from, to },

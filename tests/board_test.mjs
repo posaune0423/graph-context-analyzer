@@ -1,5 +1,6 @@
 // The board's data rules, through the functions the canvas draws from: no DOM needed.
-import { describe, expect, test } from "bun:test"
+import { describe, test } from "@std/testing/bdd"
+import { expect } from "@std/expect"
 import { carryAfter } from "../src/lib/contract.ts"
 import { byPeriod, keepTarget } from "../src/board/filter.ts"
 import { viewSession } from "../src/board/model.ts"
@@ -9,7 +10,7 @@ import { distance, slice, visiblePart } from "../src/board/edges.ts"
 import { makeGraph } from "./fixtures/synthetic-graph.mjs"
 
 const T0 = Date.parse("2026-12-10T00:00:00.000Z")
-const at = min => new Date(T0 + min * 60_000).toISOString()
+const at = (min) => new Date(T0 + min * 60_000).toISOString()
 const usage = (peak, window, after = peak) => ({
   requests: 1,
   peak,
@@ -61,7 +62,7 @@ const graph = (sessions, edges = []) => ({
   images: {},
   warnings: [],
 })
-const prompt = tokens => [{ kind: "prompt", label: "prompt", tokens, blob: null }]
+const prompt = (tokens) => [{ kind: "prompt", label: "prompt", tokens, blob: null }]
 
 describe("card peak", () => {
   test("shows the window of the turn that peaked, not of the first measured turn", () => {
@@ -100,13 +101,13 @@ describe("period cut", () => {
     const whole = graph([s])
     const cut = byPeriod(whole, { from: at(25), to: at(600) })
     const kept = cut.sessions[0]
-    expect(kept.turns.map(t => t.index)).toEqual([3, 4])
+    expect(kept.turns.map((t) => t.index)).toEqual([3, 4])
     expect(kept.turnsBefore).toBe(3)
     expect(kept.carriedIn).toBe([0, 1, 2].reduce((c, i) => carryAfter(c, 1000, s.turns[i]), 150))
     const before = viewSession(s).turns.slice(3)
     const after = viewSession(kept).turns
-    expect(after.map(t => t.segs)).toEqual(before.map(t => t.segs))
-    expect(after.map(t => t.total)).toEqual(before.map(t => t.total))
+    expect(after.map((t) => t.segs)).toEqual(before.map((t) => t.segs))
+    expect(after.map((t) => t.total)).toEqual(before.map((t) => t.total))
   })
 
   test("holds on the synthetic fixture for every session the cut shortens", () => {
@@ -115,11 +116,11 @@ describe("period cut", () => {
     const cut = byPeriod(g, { from: mid, to: g.range.to })
     let checked = 0
     for (const s of cut.sessions) {
-      const full = g.sessions.find(x => x.id === s.id)
+      const full = g.sessions.find((x) => x.id === s.id)
       if (full.turns.length === s.turns.length) continue
-      const offset = full.turns.findIndex(t => t.index === s.turns[0].index)
+      const offset = full.turns.findIndex((t) => t.index === s.turns[0].index)
       const want = viewSession(full).turns.slice(offset, offset + s.turns.length)
-      expect(viewSession(s).turns.map(t => t.segs)).toEqual(want.map(t => t.segs))
+      expect(viewSession(s).turns.map((t) => t.segs)).toEqual(want.map((t) => t.segs))
       checked++
     }
     expect(checked).toBeGreaterThan(0)
@@ -196,15 +197,20 @@ describe("board geometry", () => {
     const [gy0, gy1, by0, by1] = [go.p[1], go.p[7], back.p[1], back.p[7]]
     expect(Math.abs(gy0 - by1)).toBeGreaterThanOrEqual(4) // both touch p's T2 row, apart
     expect(Math.abs(gy1 - by0)).toBeGreaterThanOrEqual(4) // both touch c's T1 row, apart
-    for (const [y, card, i] of [
-      [gy0, p, 1],
-      [by1, p, 1],
-      [gy1, c, 0],
-      [by0, c, 0],
-    ])
+    for (
+      const [y, card, i] of [
+        [gy0, p, 1],
+        [by1, p, 1],
+        [gy1, c, 0],
+        [by0, c, 0],
+      ]
+    ) {
       expect(Math.abs(y - rowCentre(card, i))).toBeLessThan(ROW_H / 2)
+    }
     // Each is the nearest edge at its own midpoint, so both can be clicked.
-    const mid = v => [(v.p[0] + 3 * v.p[2] + 3 * v.p[4] + v.p[6]) / 8, (v.p[1] + 3 * v.p[3] + 3 * v.p[5] + v.p[7]) / 8]
+    const mid = (
+      v,
+    ) => [(v.p[0] + 3 * v.p[2] + 3 * v.p[4] + v.p[6]) / 8, (v.p[1] + 3 * v.p[3] + 3 * v.p[5] + v.p[7]) / 8]
     expect(hitAt(world, ...mid(go), 3)).toEqual({ kind: "edge", v: go })
     expect(hitAt(world, ...mid(back), 3)).toEqual({ kind: "edge", v: back })
   })
@@ -226,7 +232,7 @@ describe("long dashed edges", () => {
   const point = (c, t) => {
     const u = 1 - t
     const w = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t]
-    return [0, 1].map(i => w[0] * c[i] + w[1] * c[2 + i] + w[2] * c[4 + i] + w[3] * c[6 + i])
+    return [0, 1].map((i) => w[0] * c[i] + w[1] * c[2 + i] + w[2] * c[4 + i] + w[3] * c[6 + i])
   }
 
   test("are cut to the part on screen, starting a whole number of dash periods along the curve", () => {

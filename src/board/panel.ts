@@ -1,9 +1,9 @@
 // The detail panel for a selected session, turn or edge. Built on demand. Blob text is in the graph of a
 // static board; a live board's graph leaves it out, and the panel fetches each body from the server by key.
-import type { ContextPart, Edge, Graph, PartItem, Session } from "../lib/contract"
-import { h } from "./dom"
-import { avatar, identity, providerMark, providerName } from "./logos"
-import { edgeStyle } from "./edges"
+import type { ContextPart, Edge, Graph, PartItem, Session } from "../lib/contract.ts"
+import { h } from "./dom.ts"
+import { avatar, identity, providerMark, providerName } from "./logos.ts"
+import { edgeStyle } from "./edges.ts"
 import {
   fmtDuration,
   fmtEst,
@@ -15,10 +15,12 @@ import {
   type Seg,
   type SessionView,
   turnKey,
-} from "./model"
+} from "./model.ts"
 
-export type Target =
-  { kind: "session"; id: string } | { kind: "turn"; id: string; index: number } | { kind: "edge"; id: string }
+export type Target = { kind: "session"; id: string } | { kind: "turn"; id: string; index: number } | {
+  kind: "edge"
+  id: string
+}
 
 /** What a stacked bar draws, kept per element so the tooltip can name the stretch under the pointer. */
 export type BarData = { segs: Seg[]; total: number; peak: number; measured: boolean }
@@ -71,7 +73,7 @@ function meta(rows: [string, Node | string | null][]): HTMLElement {
 function shown(ctx: PanelCtx, t: Target): boolean {
   if (t.kind === "edge") return ctx.edges.has(t.id)
   const view = ctx.views.get(t.id)
-  return t.kind === "session" ? view !== undefined : (view?.turns.some(x => x.turn.index === t.index) ?? false)
+  return t.kind === "session" ? view !== undefined : (view?.turns.some((x) => x.turn.index === t.index) ?? false)
 }
 
 /** A link to the target, or plain text when the filters hide it, so no link leads to an empty panel. */
@@ -108,21 +110,21 @@ function fetchOf(key: string): Fetch {
   if (known) return known
   let started = false
   let settle: (p: Promise<string | null>) => void = () => {}
-  const promise = new Promise<string | null>(resolve => (settle = resolve))
+  const promise = new Promise<string | null>((resolve) => (settle = resolve))
   const f: Fetch = {
     promise,
     start: () => {
       if (started) return
       started = true
       active++
-      const req = fetch(`blob/${encodeURIComponent(key)}${blobRange}`).then(res => {
+      const req = fetch(`blob/${encodeURIComponent(key)}${blobRange}`).then((res) => {
         if (res.status === 404) return null
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
         return res.text()
       })
       req
         // Only text is kept: a miss or an error is asked again next time the part opens.
-        .then(text => text === null && fetches.delete(key))
+        .then((text) => text === null && fetches.delete(key))
         .catch(() => fetches.delete(key))
         .finally(() => {
           active--
@@ -150,20 +152,20 @@ function fetchBlob(key: string): Promise<string | null> {
  * own text, and with deep (a selection, not a hover) every item inside them. A newer call replaces the queue.
  */
 export function prefetch(graph: Graph, target: Target, deep: boolean) {
-  queue = blobKeys(graph, target, deep).filter(key => !Object.hasOwn(graph.blobs, key) && !fetches.has(key))
+  queue = blobKeys(graph, target, deep).filter((key) => !Object.hasOwn(graph.blobs, key) && !fetches.has(key))
   pump()
 }
 
 function blobKeys(graph: Graph, t: Target, deep: boolean): string[] {
   const ofParts = (parts: ContextPart[]) => [
-    ...parts.map(p => p.blob),
-    ...(deep ? parts.flatMap(p => (p.items ?? []).map(it => it.blob)) : []),
+    ...parts.map((p) => p.blob),
+    ...(deep ? parts.flatMap((p) => (p.items ?? []).map((it) => it.blob)) : []),
   ]
   let keys: (string | null)[] = []
-  if (t.kind === "edge") keys = [graph.edges.find(e => e.id === t.id)?.blob ?? null]
+  if (t.kind === "edge") keys = [graph.edges.find((e) => e.id === t.id)?.blob ?? null]
   else {
-    const s = graph.sessions.find(x => x.id === t.id)
-    if (s) keys = ofParts(t.kind === "session" ? s.base : (s.turns.find(x => x.index === t.index)?.added ?? []))
+    const s = graph.sessions.find((x) => x.id === t.id)
+    if (s) keys = ofParts(t.kind === "session" ? s.base : (s.turns.find((x) => x.index === t.index)?.added ?? []))
   }
   return keys.filter((k): k is string => k !== null)
 }
@@ -173,7 +175,7 @@ function blobText(ctx: PanelCtx, key: string | null): HTMLElement {
   if (key === null || !ctx.live) return h("pre", "blob missing", "(not captured)")
   const pre = h("pre", "blob loading", "loading…")
   fetchBlob(key).then(
-    text => {
+    (text) => {
       pre.className = text === null ? "blob missing" : "blob"
       pre.textContent = text ?? "(not captured)"
     },
@@ -224,10 +226,10 @@ function partEl(ctx: PanelCtx, p: ContextPart): HTMLElement {
         body.append(
           items.length
             ? expander(
-                [h("span", "l", "full text"), h("span", "t", fmtEst(p.tokens))],
-                () => blobText(ctx, p.blob),
-                "item",
-              )
+              [h("span", "l", "full text"), h("span", "t", fmtEst(p.tokens))],
+              () => blobText(ctx, p.blob),
+              "item",
+            )
             : blobText(ctx, p.blob),
         )
       }
@@ -344,8 +346,9 @@ function edgeRow(ctx: PanelCtx, e: Edge, self: string, index: number | null): HT
   const other = out ? e.to : e.from
   const otherTurn = out ? e.toTurn : e.fromTurn
   const title = ctx.index.sessions.get(other)?.title ?? other
-  const target: Target =
-    otherTurn === null ? { kind: "session", id: other } : { kind: "turn", id: other, index: otherTurn }
+  const target: Target = otherTurn === null
+    ? { kind: "session", id: other }
+    : { kind: "turn", id: other, index: otherTurn }
   const live = shown(ctx, target)
   const row = h(live ? "button" : "div", live ? "erow" : "erow off")
   const kind = h("span", "ek", e.kind)
@@ -362,7 +365,7 @@ function edgeRow(ctx: PanelCtx, e: Edge, self: string, index: number | null): HT
 
 export function turnPanel(ctx: PanelCtx, id: string, index: number): HTMLElement[] {
   const view = ctx.views.get(id)
-  const t = view?.turns.find(x => x.turn.index === index)
+  const t = view?.turns.find((x) => x.turn.index === index)
   if (!view || !t) return []
   const { turn } = t
   const prompt = section("Prompt")

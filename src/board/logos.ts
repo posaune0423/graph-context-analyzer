@@ -1,15 +1,16 @@
 // Provider marks. Claude, Codex (OpenAI), OpenCode and Copilot are the SVGs Orca draws; Orca has no local
 // mark for Antigravity, Cursor or itself, so those are the macOS app icons.
-import type { Provider, Session } from "../lib/contract"
-import { h } from "./dom"
-import { modelFamily } from "./model"
-import antigravity from "./logos/antigravity.png"
-import claude from "./logos/claude.svg"
-import codex from "./logos/codex.svg"
-import copilot from "./logos/copilot.svg"
-import cursor from "./logos/cursor.png"
-import opencode from "./logos/opencode.svg"
-import orca from "./logos/orca.png"
+import type { Provider, Session } from "../lib/contract.ts"
+import { h } from "./dom.ts"
+import { modelFamily } from "./model.ts"
+// The browser bundle converts these assets to data URLs. Deno only type-checks these imports.
+import antigravity from "./logos/antigravity.png" with { type: "text" }
+import claude from "./logos/claude.svg" with { type: "text" }
+import codex from "./logos/codex.svg" with { type: "text" }
+import copilot from "./logos/copilot.svg" with { type: "text" }
+import cursor from "./logos/cursor.png" with { type: "text" }
+import opencode from "./logos/opencode.svg" with { type: "text" }
+import orca from "./logos/orca.png" with { type: "text" }
 
 const LOGOS: Record<Provider, string> = { claude, codex, antigravity, opencode, cursor, copilot, orca }
 const NAMES: Record<Provider, string> = {

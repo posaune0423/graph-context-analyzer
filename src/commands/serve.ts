@@ -1,10 +1,12 @@
 // Serve the board on localhost so its calendar can load any period: GET / renders, GET /graph.json collects,
 // GET /blob/<key>?from=&to= returns one transcript text the panel asks for, collecting the period again on a miss.
+import { once } from "node:events"
+import process from "node:process"
 import { parseArgs } from "node:util"
-import { RANGE_OPTIONS, range, SOURCE_OPTIONS, SOURCE_USAGE, sources } from "../lib/cli"
-import type { Graph } from "../lib/contract"
-import { collect } from "../lib/graph"
-import { renderBoard } from "../lib/render"
+import { openBrowser, range, RANGE_OPTIONS, SOURCE_OPTIONS, SOURCE_USAGE, sources } from "../lib/cli.ts"
+import type { Graph } from "../lib/contract.ts"
+import { collect } from "../lib/graph.ts"
+import { renderBoard } from "../lib/render.ts"
 
 const USAGE = `Usage: gta [serve] [--from <time>] [--to <time>] [--last <N>m|h|d] [--port <n>] [--open]
 
@@ -13,8 +15,25 @@ first view; the calendar then asks the server for other periods. Only this machi
 
 ${SOURCE_USAGE}`
 
+const HOSTNAME = "127.0.0.1"
+
+async function listen(port: number, handle: (req: Request) => Promise<Response>): Promise<number> {
+  if (typeof Deno !== "undefined") {
+    return Deno.serve({ hostname: HOSTNAME, port, onListen() {} }, handle).addr.port
+  }
+  const { createAdaptorServer } = await import("@hono/node-server")
+  const server = createAdaptorServer({ fetch: handle, overrideGlobalObjects: false })
+  server.setTimeout(120_000)
+  const listening = once(server, "listening")
+  server.listen(port, HOSTNAME)
+  await listening
+  const addr = server.address()
+  if (!addr || typeof addr === "string") throw new Error("The board server did not bind to TCP")
+  return addr.port
+}
+
 /** `gta serve`: keep a local server so the board's calendar can load any period. */
-export function serve(argv: string[]): void {
+export async function serve(argv: string[]): Promise<void> {
   const { values: args } = parseArgs({
     args: argv,
     options: {
@@ -58,9 +77,9 @@ export function serve(argv: string[]): void {
 
   function keep(graph: Graph): Graph {
     for (const [key, text] of Object.entries(graph.blobs)) {
-      if (blobs.has(key))
+      if (blobs.has(key)) {
         blobs.delete(key) // re-insert as newest
-      else blobChars += text.length
+      } else blobChars += text.length
       blobs.set(key, text)
     }
     // Oldest first, but never the text of the graph being sent: its page will ask for it.
@@ -97,8 +116,8 @@ export function serve(argv: string[]): void {
   function fromLoopback(req: Request): boolean {
     const host = req.headers.get("host") ?? ""
     // Clients leave out the default port, so on port 80 a bare loopback name is this server too.
-    const ports = server.port === 80 ? [":80", ""] : [`:${server.port}`]
-    return ["127.0.0.1", "localhost", "[::1]"].some(name => ports.some(port => host === `${name}${port}`))
+    const ports = port === 80 ? [":80", ""] : [`:${port}`]
+    return ["127.0.0.1", "localhost", "[::1]"].some((name) => ports.some((port) => host === `${name}${port}`))
   }
 
   async function handle(req: Request): Promise<Response> {
@@ -137,14 +156,14 @@ export function serve(argv: string[]): void {
     }
   }
 
-  const serve = (port: number) => Bun.serve({ hostname: "127.0.0.1", port, idleTimeout: 120, fetch: handle })
-  let server: ReturnType<typeof serve>
+  let port: number
   try {
-    server = serve(Number(args.port))
+    port = await listen(Number(args.port), handle)
   } catch {
-    server = serve(0) // the port is taken: let the system pick one
+    port = await listen(0, handle) // the port is taken: let the system pick one
   }
 
-  console.log(`board     ${server.url.href}`)
-  if (args.open) Bun.spawn([process.platform === "darwin" ? "open" : "xdg-open", server.url.href])
+  const url = new URL(`http://${HOSTNAME}:${port}/`).href
+  console.log(`board     ${url}`)
+  if (args.open) openBrowser(url)
 }
