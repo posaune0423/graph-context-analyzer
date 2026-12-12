@@ -7,6 +7,8 @@
     "gta": "deno run -A src/cli.ts",
     "test": "deno test -A",
     "check": "deno fmt --check && deno lint && deno check src/cli.ts src/board/board.ts scripts/*.ts && deno task test",
+    "lefthook": "deno run -A npm:lefthook@1.13.6",
+    "hooks:install": "deno task lefthook install",
     "npm:build": "deno run -A scripts/build-npm.ts",
     "npm:check": "deno task npm:build && npm pack --dry-run ./dist/npm && deno run -A scripts/smoke-npm.ts"
   },

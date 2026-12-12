@@ -1,0 +1,18 @@
+glob_matcher: doublestar
+lefthook: deno task lefthook
+
+pre-commit:
+  piped: true
+  commands:
+    format:
+      glob: "**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx,json,jsonc,css,html,md,yml,yaml}"
+      run: deno fmt --permit-no-files -- {staged_files}
+      stage_fixed: true
+    lint:
+      glob: "**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx}"
+      run: deno lint --permit-no-files -- {staged_files}
+
+pre-push:
+  commands:
+    check:
+      run: deno task check
