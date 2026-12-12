@@ -27,7 +27,7 @@ const query = (range: Graph["range"]) => `from=${encodeURIComponent(range.from)}
 /** One board's embedded graph and optional live transport. Range graphs are always collected fresh. */
 export class BoardData {
   graph: Graph
-  private readonly request?: RequestData
+  private readonly request: RequestData | undefined
   private readonly maxBlobs: number
   private readonly prefetchConcurrency: number
   private active = 0
@@ -57,7 +57,8 @@ export class BoardData {
 
   blob(key: string | null): string | null | Promise<string | null> {
     if (key === null) return null
-    if (Object.hasOwn(this.graph.blobs, key)) return this.graph.blobs[key]
+    const embedded = Object.hasOwn(this.graph.blobs, key) ? this.graph.blobs[key] : undefined
+    if (embedded !== undefined) return embedded
     if (!this.request) return null
     const known = this.text.get(key)
     if (known !== undefined) {
@@ -92,14 +93,14 @@ export class BoardData {
   }
 
   /** Only the latest hover/selection is queued. Opening a body directly skips the queue. */
-  prefetch(keys: string[]) {
+  prefetch(keys: string[]): void {
     this.queue = [...new Set(keys)].filter((key) =>
       !Object.hasOwn(this.graph.blobs, key) && !this.text.has(key) && !this.pending.has(key)
     )
     this.pump()
   }
 
-  private pump() {
+  private pump(): void {
     while (this.active < this.prefetchConcurrency && this.queue.length) {
       const key = this.queue.shift()
       if (key !== undefined) Promise.resolve(this.blob(key)).catch(() => {})

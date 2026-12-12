@@ -46,22 +46,23 @@ export function byPeriod(graph: Graph, period: Period): Graph {
       continue
     }
     const turns = s.turns.filter((t) => overlaps(t.startedAt, t.endedAt))
-    if (!turns.length) continue
+    const [first] = turns
+    if (!first) continue
     if (turns.length === s.turns.length) {
       sessions.push(s)
       continue
     }
     // Turns cut from the front still carry their history into the first one kept, as the collector does for
     // turns before the range, so a narrower period leaves every kept turn's composition as it was.
-    const before = s.turns.indexOf(turns[0])
+    const before = s.turns.indexOf(first)
     const base = s.base.reduce((n, p) => n + p.tokens, 0)
     sessions.push({
       ...s,
       turns,
       turnsBefore: s.turnsBefore + before,
       carriedIn: s.turns.slice(0, before).reduce((c, t) => carryAfter(c, base, t), s.carriedIn),
-      startedAt: turns[0].startedAt,
-      endedAt: turns.reduce((end, t) => (t.endedAt > end ? t.endedAt : end), turns[0].endedAt),
+      startedAt: first.startedAt,
+      endedAt: turns.reduce((end, t) => (t.endedAt > end ? t.endedAt : end), first.endedAt),
     })
   }
   const ids = new Set(sessions.map((s) => s.id))

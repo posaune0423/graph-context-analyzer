@@ -73,7 +73,7 @@ export function sources(args: SourceArgs): LocalSources {
     orcaDir,
     claudeRoots: [
       ...(args["claude-dir"] ?? [
-        ...(env.CLAUDE_CONFIG_DIR ? [claudeProjects(env.CLAUDE_CONFIG_DIR)] : []),
+        ...(env["CLAUDE_CONFIG_DIR"] ? [claudeProjects(env["CLAUDE_CONFIG_DIR"])] : []),
         claudeProjects(path.join(HOME, ".claude")),
         ...profileHomes(orcaDir, "claude-profiles").map(claudeProjects),
       ]),
@@ -81,13 +81,13 @@ export function sources(args: SourceArgs): LocalSources {
     ],
     codexRoots: [
       ...(args["codex-dir"] ?? [
-        ...(env.CODEX_HOME ? codexTranscripts(env.CODEX_HOME) : []),
+        ...(env["CODEX_HOME"] ? codexTranscripts(env["CODEX_HOME"]) : []),
         ...codexTranscripts(path.join(HOME, ".codex")),
         ...profileHomes(orcaDir, "codex-accounts").flatMap(codexTranscripts),
       ]),
       ...(args["codex-home"] ?? []).flatMap(codexTranscripts),
     ],
-    accountLabels: args["account-config"] ? readAccountLabels(homePath(args["account-config"])) : undefined,
+    ...(args["account-config"] ? { accountLabels: readAccountLabels(homePath(args["account-config"])) } : {}),
     botsDir: args["bots-dir"] ?? SOURCE_OPTIONS["bots-dir"].default,
     orcaAssets: path.join(orcaApp, "Contents", "Resources", "app.asar.unpacked", "out", "renderer", "assets"),
   }

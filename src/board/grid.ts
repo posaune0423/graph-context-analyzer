@@ -3,7 +3,7 @@
 
 export type Box = { x0: number; y0: number; x1: number; y1: number }
 
-export const overlaps = (a: Box, b: Box) => a.x0 <= b.x1 && a.x1 >= b.x0 && a.y0 <= b.y1 && a.y1 >= b.y0
+export const overlaps = (a: Box, b: Box): boolean => a.x0 <= b.x1 && a.x1 >= b.x0 && a.y0 <= b.y1 && a.y1 >= b.y0
 
 const CELL = 2048 // a few cards across; an edge spans a handful of cells
 
@@ -12,7 +12,7 @@ export class Grid<T> {
   private keys = new Map<T, number[]>()
 
   /** Cells as one number: 2^20 columns either side of the origin is ample for any board. */
-  private span(b: Box, visit: (key: number) => void) {
+  private span(b: Box, visit: (key: number) => void): void {
     const cx0 = Math.floor(b.x0 / CELL)
     const cx1 = Math.floor(b.x1 / CELL)
     const cy0 = Math.floor(b.y0 / CELL)
@@ -20,7 +20,7 @@ export class Grid<T> {
     for (let cx = cx0; cx <= cx1; cx++) for (let cy = cy0; cy <= cy1; cy++) visit(cx * 2097152 + cy)
   }
 
-  insert(item: T, box: Box) {
+  insert(item: T, box: Box): void {
     const keys: number[] = []
     this.span(box, (key) => {
       const set = this.cells.get(key)
@@ -31,12 +31,12 @@ export class Grid<T> {
     this.keys.set(item, keys)
   }
 
-  remove(item: T) {
+  remove(item: T): void {
     for (const key of this.keys.get(item) ?? []) this.cells.get(key)?.delete(item)
     this.keys.delete(item)
   }
 
-  move(item: T, box: Box) {
+  move(item: T, box: Box): void {
     this.remove(item)
     this.insert(item, box)
   }

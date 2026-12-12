@@ -1,3 +1,4 @@
+// deno-lint-ignore-file no-console -- This CLI entry point writes user-facing output and errors.
 // Collect local agent conversations in a time range and write the board as one HTML file.
 import { closeSync, fchmodSync, mkdirSync, openSync, statSync, writeFileSync } from "node:fs"
 import os from "node:os"
@@ -63,7 +64,7 @@ export async function build(argv: string[]): Promise<void> {
     args.out ?? path.join(os.homedir(), ".cache", "graph-context-analyzer", `${stamp(from)}_${stamp(to)}.html`),
   )
   /** Transcript text is private: owner-only, also when the file already existed with wider permissions. */
-  function writePrivate(file: string, text: string) {
+  function writePrivate(file: string, text: string): void {
     const fd = openSync(file, "w", 0o600)
     try {
       fchmodSync(fd, 0o600)
@@ -79,9 +80,9 @@ export async function build(argv: string[]): Promise<void> {
 
   const count = <T>(xs: T[], key: (x: T) => string) =>
     Object.entries(Object.groupBy(xs, key))
-      .map(([k, v]) => `${k} ${v!.length}`)
+      .map(([k, v]) => `${k} ${v?.length ?? 0}`)
       .join(", ")
-  console.log(`range     ${from.toLocaleString()} – ${to.toLocaleString()}`)
+  console.log(`range     ${from.toLocaleString()} \u2013 ${to.toLocaleString()}`)
   console.log(
     `sessions  ${graph.sessions.length} (${count(graph.sessions, (s) => s.provider)}; ${
       count(graph.sessions, (s) => s.role)

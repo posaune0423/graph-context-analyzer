@@ -13,7 +13,7 @@ interface BoardHandlerOptions {
   blobCapacity?: number
 }
 
-export function createBoardHandler(options: BoardHandlerOptions) {
+export function createBoardHandler(options: BoardHandlerOptions): (req: Request) => Promise<Response> {
   const { accounts } = options
   const cache = createBlobCache(options.load, options.blobCapacity)
 
@@ -68,6 +68,7 @@ export function createBoardHandler(options: BoardHandlerOptions) {
         headers: { "content-type": "text/html; charset=utf-8" },
       })
     } catch (err) {
+      // deno-lint-ignore no-console -- Log failures for the operator while the response stays generic.
       console.error(err)
       return Response.json({ error: (err as Error).message }, { status: 500 })
     }

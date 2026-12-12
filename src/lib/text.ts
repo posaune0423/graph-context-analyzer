@@ -12,5 +12,5 @@ export const LIMITS = {
 export function cut(text: string | null | undefined, limit: number = LIMITS.preview): string {
   if (!text) return ""
   const flat = text.replace(/\s+/g, " ").trim()
-  return flat.length > limit ? `${flat.slice(0, limit)}…` : flat
+  return flat.length > limit ? `${flat.slice(0, limit)}\u2026` : flat
 }

@@ -4,7 +4,8 @@ import path from "node:path"
 import config from "../deno.json" with { type: "json" }
 
 async function run(command: string, args: string[], cwd?: string): Promise<string> {
-  const { success, stdout, stderr } = await new Deno.Command(command, { args, cwd }).output()
+  const { success, stdout, stderr } = await new Deno.Command(command, { args, ...(cwd === undefined ? {} : { cwd }) })
+    .output()
   if (!success) throw new Error(`${command} ${args[0]} failed: ${new TextDecoder().decode(stderr)}`)
   return new TextDecoder().decode(stdout).trim()
 }
@@ -17,7 +18,7 @@ try {
   equal(JSON.parse(await Deno.readTextFile(manifest)).name, config.name)
   const bin = path.join(scratch, "node_modules", ".bin", "gta")
   const alias = path.join(scratch, "node_modules", ".bin", "graph-context-analyzer")
-  equal(await run("node", [bin, "--version"], scratch), config.version)
+  equal(await run("npx", ["--offline", `${config.name}@${config.version}`, "--version"], scratch), config.version)
   equal(await run("node", [alias, "--version"], scratch), config.version)
 
   const root = path.join(scratch, "sources")
@@ -41,8 +42,10 @@ try {
   match(saved, /<script type="application\/json" id="graph-data">/)
   match(saved, /data:image\/png;base64,/)
   deepStrictEqual(JSON.parse(await Deno.readTextFile(json)).sessions, [])
-  equal((await Deno.stat(html)).mode! & 0o777, 0o600)
-  equal((await Deno.stat(json)).mode! & 0o777, 0o600)
+  for (const { mode } of await Promise.all([Deno.stat(html), Deno.stat(json)])) {
+    if (mode === null) throw new Error("No permission mode for the packed CLI output")
+    equal(mode & 0o777, 0o600)
+  }
 
   const occupied = Deno.listen({ hostname: "127.0.0.1", port: 0 })
   try {
@@ -58,6 +61,7 @@ try {
       let output = ""
       let url: string | undefined
       while (!url) {
+        // deno-lint-ignore no-await-in-loop -- Each read advances the live stdout stream.
         const { value, done } = await reader.read()
         if (done) throw new Error(`The packed CLI did not start: ${output}`)
         output += value
@@ -86,4 +90,5 @@ try {
 } finally {
   await Deno.remove(scratch, { recursive: true })
 }
+// deno-lint-ignore no-console -- Print the smoke-test result for operators and CI.
 console.log("Packed CLI passed version, build, and loopback serve checks on Node.")

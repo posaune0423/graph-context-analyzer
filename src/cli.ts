@@ -1,4 +1,5 @@
 #!/usr/bin/env -S deno run -A
+// deno-lint-ignore-file no-console -- This CLI entry point writes user-facing output and errors.
 /**
  * Explore local agent conversations on an interactive board or export them to a
  * self-contained HTML file.

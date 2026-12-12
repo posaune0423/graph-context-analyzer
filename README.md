@@ -24,25 +24,14 @@ synthetic data.
 
 ## Quick start
 
-Run gta without a global install. Use Node.js 24 or later for the npm package, or Deno 2.9 or later for the JSR package.
+With Node.js 24 or later, run:
 
 ```sh
-npx @posaune0423/gta
-deno run -A jsr:@posaune0423/gta
+npx @posaune0423/gta@latest
 ```
 
-Deno's [minimum dependency age](https://docs.deno.com/go/minimum-dependency-age) can delay access to a new JSR release.
-If Deno reports that the release is too new, use npm or try JSR again once the release meets your configured age.
-
-You can also run the npm package with Bun or pnpm.
-
-```sh
-bunx @posaune0423/gta
-pnpm dlx @posaune0423/gta
-```
-
-Open the URL printed by gta, usually `http://127.0.0.1:4823/`. The board starts with the last 24 hours. Keep gta running
-while you use the calendar to load other dates.
+Open the URL printed in your terminal (usually `http://127.0.0.1:4823/`) to explore the last 24 hours.
+Keep the command running to browse other dates. Press Ctrl+C to stop.
 
 ## Supported sources
 
@@ -58,19 +47,28 @@ edges.
 
 ## Installation
 
-### JSR
+### Run without installing globally
 
-```sh
-deno install -g -A -n gta jsr:@posaune0423/gta
-```
+Choose one command. The npm, Bun, and pnpm runners use Node.js 24 or later. The JSR command uses Deno 2.9 or later.
 
-The JSR package fetches versioned board assets from the network each time gta renders the board.
+| Runner     | Command                            |
+| ---------- | ---------------------------------- |
+| npm        | `npx @posaune0423/gta@latest`      |
+| Bun        | `bunx @posaune0423/gta@latest`     |
+| pnpm       | `pnpm dlx @posaune0423/gta@latest` |
+| Deno (JSR) | `deno run -A jsr:@posaune0423/gta` |
 
-### npm
+### Install the `gta` command
 
-```sh
-npm install -g @posaune0423/gta
-```
+To run `gta` directly, choose one installer:
+
+| Installer  | Command                                          |
+| ---------- | ------------------------------------------------ |
+| npm        | `npm install -g @posaune0423/gta`                |
+| Deno (JSR) | `deno install -g -A -n gta jsr:@posaune0423/gta` |
+
+The JSR build fetches versioned assets when rendering the board. Deno's
+[minimum dependency age](https://docs.deno.com/go/minimum-dependency-age) can delay access to a new release. If Deno reports that the release is too new, use the npm command above.
 
 ### From source
 
@@ -85,12 +83,18 @@ installed command.
 
 ## Usage
 
+Append the command and flags to the same runner you used above. With a global install, replace
+`npx @posaune0423/gta@latest` with `gta`.
+
 ```sh
-gta
-gta serve --last 12h --port 4824 --open
-gta serve --from 2026-12-10 --to 2026-12-11
-gta build --last 2d --out board.html --json graph.json
-gta serve --account codex:default
+# Open the last 12 hours in your browser
+npx @posaune0423/gta@latest --last 12h --open
+
+# Show the default Codex account alongside sessions from other providers
+npx @posaune0423/gta@latest serve --account codex:default
+
+# Export the last two days as HTML and JSON
+npx @posaune0423/gta@latest build --last 2d --out board.html --json graph.json
 ```
 
 - `gta` runs the same loopback-only server as `gta serve`. Use `--open` to launch your browser and `--port` to choose a
@@ -124,6 +128,7 @@ it cannot explain as `unattributed`.
 
 ## Documentation
 
+- [Guide for coding agents](llm.txt)
 - [Data sources and graph mapping](docs/sources.md)
 - [Contribution guide](https://github.com/posaune0423/graph-context-analyzer/blob/main/CONTRIBUTING.md)
 - [Release guide](https://github.com/posaune0423/graph-context-analyzer/blob/main/docs/releasing.md)

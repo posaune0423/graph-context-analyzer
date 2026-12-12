@@ -40,9 +40,9 @@ const PREFETCH_MS = 150 // hovering this long fetches what the panel would show
 
 const data = byId("graph-data")
 /** Served by `gta serve`: a period change fetches graph.json and blob text loads per item. A static file holds both. */
-const live = data.dataset.live === "1"
+const live = data.dataset["live"] === "1"
 const initialQuery = new URLSearchParams(location.search)
-const defaults = decodeURIComponent(data.dataset.accounts ?? "")
+const defaults = decodeURIComponent(data.dataset["accounts"] ?? "")
   .split(" ")
   .filter(isAccountId)
 const accounts = new Set(initialQuery.has("account") ? initialQuery.getAll("account").filter(isAccountId) : defaults)
@@ -57,7 +57,7 @@ const ctx = canvas.getContext("2d", { alpha: false }) as CanvasRenderingContext2
 
 // Filter state: the loaded graph is cut to the period, providers and accounts.
 const client = new BoardData(data.textContent ?? "", {
-  request: live ? (url, options) => fetch(url, options) : undefined,
+  ...(live ? { request: (url: string, options?: RequestInit) => fetch(url, options) } : {}),
 })
 data.textContent = "" // the parsed graph is the copy that counts
 let period: Period = client.graph.range
@@ -75,7 +75,7 @@ const hud = createHud(byId("hud"), byId("cal"), byId("account-menu"), {
   resetAccounts,
 })
 
-function renderHud() {
+function renderHud(): void {
   hud.render({
     shown: world.graph,
     views: world.views.values(),
@@ -91,7 +91,7 @@ function renderHud() {
 }
 
 /** Build the world from the filters; the view stays where it is. */
-function rebuild() {
+function rebuild(): void {
   const inPeriod = byPeriod(client.graph, period)
   counts = providerCounts(inPeriod)
   accountGroups = accountCounts(inPeriod)
@@ -105,7 +105,7 @@ function rebuild() {
   renderHud()
 }
 
-function pickDays(a: Day, b: Day) {
+function pickDays(a: Day, b: Day): void {
   const from = startOf(a).getTime()
   const to = endOf(b).getTime()
   if (live) return void load({ from: new Date(from).toISOString(), to: new Date(to).toISOString() })
@@ -120,7 +120,7 @@ function pickDays(a: Day, b: Day) {
 }
 
 /** Live mode: collect the period on the server, without blob text. The old board stays until the new graph arrives. */
-async function load(p: Period) {
+async function load(p: Period): Promise<void> {
   loading?.abort()
   const ctrl = new AbortController()
   loading = ctrl
@@ -142,7 +142,7 @@ async function load(p: Period) {
   }
 }
 
-function saveQuery(range?: Period) {
+function saveQuery(range?: Period): void {
   const url = new URL(location.href)
   if (range) {
     url.searchParams.set("from", range.from)
@@ -154,7 +154,7 @@ function saveQuery(range?: Period) {
   history.replaceState(history.state, "", url)
 }
 
-function toggleAccount(provider: Provider, id: AccountId, only: boolean) {
+function toggleAccount(provider: Provider, id: AccountId, only: boolean): void {
   const list = accountGroups.get(provider) ?? []
   const chosen = forProvider(accounts, provider)
   const on = chosen.length ? new Set(chosen) : new Set(list.map((account) => account.id))
@@ -173,14 +173,14 @@ function toggleAccount(provider: Provider, id: AccountId, only: boolean) {
   rebuild()
 }
 
-function resetAccounts() {
+function resetAccounts(): void {
   accounts.clear()
   saveQuery()
   rebuild()
 }
 
 /** Hide or show one provider; with only, show that provider alone (again: show all). One stays on. */
-function toggleProvider(p: Provider, only: boolean) {
+function toggleProvider(p: Provider, only: boolean): void {
   const present = counts.map(([q]) => q)
   const others = present.filter((q) => q !== p)
   if (only) {
@@ -219,12 +219,12 @@ const requestDraw = () => {
   raf ||= requestAnimationFrame(frame)
 }
 
-function requestPan() {
+function requestPan(): void {
   panning = true
   raf ||= requestAnimationFrame(frame)
 }
 
-function coversWorld(s: Scene) {
+function coversWorld(s: Scene): boolean {
   const { x, y, k } = s.view
   // Include keyboard rings and the selected card's shadow beyond its body.
   const margin = 4 + (s.selCard ? 48 * k : 0)
@@ -274,7 +274,7 @@ function drawFrame(s: Scene): Level {
   return "far"
 }
 
-function frame(now: number) {
+function frame(now: number): void {
   raf = 0
   if (anim) stepAnimation(now)
   const dpr = devicePixelRatio || 1
@@ -285,7 +285,7 @@ function frame(now: number) {
   }
   const level = drawFrame(scene(w, hgt, dpr))
   // The level is on the element for tests and styles; it changes in the frame the scale crosses a threshold.
-  if (level !== drawn) canvas.dataset.level = drawn = level
+  if (level !== drawn) canvas.dataset["level"] = drawn = level
   const p = `${Math.round(view.k * 100)}%`
   if (p !== pct) zoomLabel.textContent = pct = p
 }
@@ -295,10 +295,10 @@ function scene(w: number, hgt: number, dpr: number): Scene {
   const t = selected
   const card = t && t.kind !== "edge" ? (world.cards.get(t.id) ?? null) : null
   const row = card && t?.kind === "turn"
-    ? card.rows.findIndex((r) => r.kind === "turn" && card.view.turns[r.pos].turn.index === t.index)
+    ? card.rows.findIndex((r) => r.kind === "turn" && r.view.turn.index === t.index)
     : -1
   const hv = hover
-  const hoverRow = hv?.kind === "card" && hv.row !== null && hv.card.rows[hv.row].kind !== "note"
+  const hoverRow = hv?.kind === "card" && hv.row !== null && actionable(hv.card, hv.row)
     ? { card: hv.card, row: hv.row }
     : null
   return {
@@ -321,7 +321,7 @@ function scene(w: number, hgt: number, dpr: number): Scene {
 
 addEventListener("resize", requestDraw)
 // Moving the window to a screen with another pixel ratio redraws at the new density.
-function watchDpr() {
+function watchDpr(): void {
   matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener(
     "change",
     () => {
@@ -350,12 +350,12 @@ let anim: Anim | null = null
  * Ease to a view: scale changes geometrically and the world point under the pivot moves in a straight line,
  * so a zoom around a fixed point keeps that point still the whole way.
  */
-function animateTo(to: View, ms = ANIM_MS, pivot = center()) {
+function animateTo(to: View, ms = ANIM_MS, pivot = center()): void {
   anim = { from: { ...view }, to, pivot, t0: performance.now(), ms }
   requestDraw()
 }
 
-function stepAnimation(now: number) {
+function stepAnimation(now: number): void {
   if (!anim) return
   const { from, to, pivot, t0, ms } = anim
   const t = Math.min(1, Math.max(0, (now - t0) / ms))
@@ -369,7 +369,7 @@ function stepAnimation(now: number) {
   else anim = null
 }
 
-function fit(animate = true) {
+function fit(animate = true): void {
   if (!world.cards.size) return requestDraw()
   const { x0, y0, x1, y1 } = bounds(world)
   const pad = 40
@@ -384,13 +384,13 @@ function fit(animate = true) {
 }
 
 /** Ease to scale k around the middle of the free area. */
-function zoomCentered(k: number) {
+function zoomCentered(k: number): void {
   const c = center()
   animateTo(zoomedAt(view, c.x, c.y, clampK(k)), ANIM_MS, c)
 }
 
 /** Pan (and zoom in to a readable level) so the target sits in the middle of the free area. */
-function reveal(t: Target) {
+function reveal(t: Target): void {
   let y: number
   let card: Card | undefined
   if (t.kind === "edge") {
@@ -412,7 +412,7 @@ function reveal(t: Target) {
 let selected: Target | null = null
 let lit: Scene["lit"] = null
 
-function select(t: Target | null) {
+function select(t: Target | null): void {
   selected = t
   lit = null
   if (t) {
@@ -433,7 +433,7 @@ function select(t: Target | null) {
       litCards.add(t.id)
       for (const e of index.byTurn.get(turnKey(t.id, t.index)) ?? []) light(e)
       const card = cards.get(t.id)
-      const shown = card?.rows.some((r) => r.kind === "turn" && card.view.turns[r.pos].turn.index === t.index)
+      const shown = card?.rows.some((r) => r.kind === "turn" && r.view.turn.index === t.index)
       if (card && !shown && !card.expanded) expand(card, true)
     } else {
       const e = world.edgesById.get(t.id)
@@ -446,7 +446,7 @@ function select(t: Target | null) {
   requestDraw()
 }
 
-function renderPanel() {
+function renderPanel(): void {
   const t = selected
   const ctx: PanelCtx = {
     graph: world.graph,
@@ -473,7 +473,7 @@ function renderPanel() {
   document.body.classList.toggle("panel-open", !panel.hidden)
 }
 
-function expand(card: Card, open: boolean) {
+function expand(card: Card, open: boolean): void {
   setExpanded(card, open)
   hover = null // its row may be gone; the next pointer move finds it again
   raise(world, card)
@@ -543,7 +543,7 @@ board.addEventListener("pointermove", (e) => {
   }
 })
 
-function endGesture(e: PointerEvent) {
+function endGesture(e: PointerEvent): void {
   const g = gesture
   if (!g || e.pointerId !== g.pid) return
   gesture = null
@@ -555,13 +555,13 @@ function endGesture(e: PointerEvent) {
 board.addEventListener("pointerup", endGesture)
 board.addEventListener("pointercancel", endGesture)
 
-function click(hit: Hit | null) {
+function click(hit: Hit | null): void {
   if (hit?.kind === "card") {
     const { card } = hit
     const row = hit.row === null ? null : card.rows[hit.row]
     if (row?.kind === "more") expand(card, !card.expanded)
     else if (row?.kind === "turn") {
-      select({ kind: "turn", id: card.view.s.id, index: card.view.turns[row.pos].turn.index })
+      select({ kind: "turn", id: card.view.s.id, index: row.view.turn.index })
     } else select({ kind: "session", id: card.view.s.id })
   } else select(hit?.kind === "edge" ? { kind: "edge", id: hit.v.e.id } : null)
 }
@@ -615,7 +615,7 @@ document.addEventListener("keydown", (e) => {
 
 for (const button of document.querySelectorAll<HTMLButtonElement>("#zoom button")) {
   button.addEventListener("click", () => {
-    const z = button.dataset.zoom
+    const z = button.dataset["zoom"]
     if (z === "fit") fit()
     else if (z === "reset") zoomCentered(1)
     else zoomCentered((anim?.to ?? view).k * (z === "in" ? 1.25 : 0.8))
@@ -628,7 +628,10 @@ for (const button of document.querySelectorAll<HTMLButtonElement>("#zoom button"
 type Focus = { card: Card; row: number | null } // row: index into card.rows; null is the header
 let focus: Focus | null = null
 
-const actionable = (card: Card, i: number) => card.rows[i].kind !== "note"
+const actionable = (card: Card, i: number) => {
+  const row = card.rows[i]
+  return row !== undefined && row.kind !== "note"
+}
 
 /** The nearest card in a direction from this one, by distance with sideways offset counted double. */
 function nearest(from: Card, dx: number, dy: number): Card | null {
@@ -648,17 +651,17 @@ function nearest(from: Card, dx: number, dy: number): Card | null {
   return best
 }
 
-function say(f: Focus) {
-  const { s, turns } = f.card.view
+function say(f: Focus): void {
+  const { s } = f.card.view
   const row = f.row === null ? null : f.card.rows[f.row]
   announce.textContent = row?.kind === "turn"
-    ? `Turn ${turns[row.pos].turn.index + 1} of ${s.title || s.id}: ${turns[row.pos].turn.prompt || "no prompt"}`
+    ? `Turn ${row.view.turn.index + 1} of ${s.title || s.id}: ${row.view.turn.prompt || "no prompt"}`
     : row?.kind === "more"
     ? `${f.card.expanded ? "Show the first 30 turns" : `${row.hidden} more turns`}, press Enter`
     : `${s.role} session ${s.title || s.id}, ${s.provider}, ${s.turns.length} turns`
 }
 
-function focusOn(f: Focus) {
+function focusOn(f: Focus): void {
   focus = f
   say(f)
   // Keep it in the free area, at the current scale.
@@ -680,7 +683,7 @@ function focusOn(f: Focus) {
 const tabOrder = () => [...world.cards.values()].sort((a, b) => a.x - b.x || a.y - b.y)
 
 /** Start from the card nearest the middle of the view. */
-function focusCenter() {
+function focusCenter(): void {
   const c = toWorld(visibleW() / 2, innerHeight / 2)
   let best: Card | null = null
   let bestD = Infinity
@@ -703,9 +706,10 @@ canvas.addEventListener("keydown", (e) => {
   if (e.key === "Tab") {
     const order = tabOrder()
     const i = f ? order.indexOf(f.card) + (e.shiftKey ? -1 : 1) : e.shiftKey ? order.length - 1 : 0
-    if (i < 0 || i >= order.length) return // let focus leave the board
+    const card = order[i]
+    if (!card) return // let focus leave the board
     e.preventDefault()
-    return focusOn({ card: order[i], row: null })
+    return focusOn({ card, row: null })
   }
   if (!f) {
     if (/^Arrow|^Enter$|^ $/.test(e.key)) {
@@ -719,10 +723,12 @@ canvas.addEventListener("keydown", (e) => {
   const at = row === null ? -1 : rows.indexOf(row)
   let next: Focus | null = null
   if (e.key === "ArrowDown") {
-    if (at + 1 < rows.length) next = { card, row: rows[at + 1] }
+    const below = rows[at + 1]
+    if (below !== undefined) next = { card, row: below }
     else next = ((c) => (c ? { card: c, row: null } : null))(nearest(card, 0, 1))
   } else if (e.key === "ArrowUp") {
-    if (at > 0) next = { card, row: rows[at - 1] }
+    const above = rows[at - 1]
+    if (above !== undefined) next = { card, row: above }
     else if (at === 0) next = { card, row: null }
     else next = ((c) => (c ? { card: c, row: null } : null))(nearest(card, 0, -1))
   } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
@@ -752,16 +758,14 @@ const targetOf = (hit: Hit | null): Target | null => {
   if (hit?.kind !== "card") return null
   const row = hit.row === null ? null : hit.card.rows[hit.row]
   const id = hit.card.view.s.id
-  return row?.kind === "turn"
-    ? { kind: "turn", id, index: hit.card.view.turns[row.pos].turn.index }
-    : { kind: "session", id }
+  return row?.kind === "turn" ? { kind: "turn", id, index: row.view.turn.index } : { kind: "session", id }
 }
 const sameHit = (a: Hit | null, b: Hit | null) =>
   a === b ||
   (a?.kind === "card" && b?.kind === "card" && a.card === b.card && a.row === b.row) ||
   (a?.kind === "edge" && b?.kind === "edge" && a.v === b.v)
 
-function setHover(hit: Hit | null) {
+function setHover(hit: Hit | null): void {
   if (sameHit(hit, hover)) return
   hover = hit
   const row = hit?.kind === "card" && hit.row !== null ? hit.card.rows[hit.row] : null
@@ -778,12 +782,12 @@ function setHover(hit: Hit | null) {
 
 let tipKey: unknown = null
 
-function hideTip() {
+function hideTip(): void {
   tip.hidden = true
   tipKey = null
 }
 
-function placeTip(e: PointerEvent) {
+function placeTip(e: PointerEvent): void {
   const x = e.clientX + 14 + tip.offsetWidth > innerWidth ? e.clientX - 14 - tip.offsetWidth : e.clientX + 14
   const y = e.clientY + 14 + tip.offsetHeight > innerHeight ? e.clientY - 14 - tip.offsetHeight : e.clientY + 14
   tip.style.left = `${x}px`
@@ -791,19 +795,20 @@ function placeTip(e: PointerEvent) {
 }
 
 /** The stretch of a stacked bar at fraction at of its total, with the whole stack listed. */
-function barTip(e: PointerEvent, data: BarData, at: number) {
+function barTip(e: PointerEvent, data: BarData, at: number): void {
   let seg = data.segs.length - 1
-  for (let i = 0, acc = 0; i < data.segs.length; i++) {
-    acc += data.segs[i].tokens
+  let acc = 0
+  for (const [i, segment] of data.segs.entries()) {
+    acc += segment.tokens
     if (at * data.total <= acc) {
       seg = i
       break
     }
   }
   const key = `${seg}`
-  if (tipKey !== data || tip.dataset.seg !== key) {
+  if (tipKey !== data || tip.dataset["seg"] !== key) {
     tipKey = data
-    tip.dataset.seg = key
+    tip.dataset["seg"] = key
     const rows = data.segs.map((x, i) => {
       const row = h("div", i === seg ? "lg on" : "lg")
       const sw = h("i", x.group === "rest" ? "sw rest" : "sw")
@@ -850,7 +855,7 @@ document.addEventListener("pointermove", (e) => {
   }
   const row = hit?.kind === "card" && hit.row !== null ? hit.card.rows[hit.row] : null
   if (hit?.kind !== "card" || row?.kind !== "turn") return hideTip()
-  const t = hit.card.view.turns[row.pos]
+  const t = row.view
   const g = BAR[levelOf(paintedView.k)]
   const x = toWorld(e.clientX, e.clientY).x - hit.card.x - g.x
   if (x < 0 || x > g.w) return hideTip()
@@ -865,4 +870,4 @@ rebuild()
 fit(false)
 cancelAnimationFrame(raf)
 frame(performance.now())
-document.body.dataset.ready = performance.now().toFixed(0)
+document.body.dataset["ready"] = performance.now().toFixed(0)

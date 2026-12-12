@@ -9,7 +9,7 @@ export class BlobStore {
 
   put(text: string | null | undefined, limit: number = LIMITS.item): string | null {
     if (!text) return null
-    const kept = text.length > limit ? `${text.slice(0, limit)}\n… (${text.length - limit} more characters)` : text
+    const kept = text.length > limit ? `${text.slice(0, limit)}\n\u2026 (${text.length - limit} more characters)` : text
     const key = createHash("sha1").update(kept).digest("base64url").slice(0, 12)
     this.blobs[key] ??= kept
     return key
@@ -54,14 +54,17 @@ export function splitPart(
 /** Items at markdown headings, so a system prompt decomposes by section. */
 export function sectionItems(store: BlobStore, text: string, heading = /^#{1,2} (.+)$/gm): PartItem[] | undefined {
   const marks = [...text.matchAll(heading)]
-  if (marks.length < 2) return undefined
+  const [firstMark, secondMark] = marks
+  if (!firstMark || !secondMark) return undefined
   const out: PartItem[] = []
-  const first = marks[0].index ?? 0
+  const first = firstMark.index ?? 0
   const limit = LIMITS.base
   if (first > 0 && text.slice(0, first).trim()) out.push(item(store, "(preamble)", text.slice(0, first), { limit }))
   marks.forEach((m, i) => {
     const start = m.index ?? 0
-    out.push(item(store, m[1].trim(), text.slice(start, marks[i + 1]?.index ?? text.length), { limit }))
+    const label = m[1]
+    if (label === undefined) return
+    out.push(item(store, label.trim(), text.slice(start, marks[i + 1]?.index ?? text.length), { limit }))
   })
   return out
 }
@@ -72,18 +75,20 @@ export function listingItems(store: BlobStore, text: string): PartItem[] | undef
   let preamble = ""
   for (const line of text.split("\n")) {
     const m = /^\s*- ([^:\s][^:]*?):\s/.exec(line)
-    if (m) entries.push({ label: m[1], text: line })
-    else if (entries.length) entries[entries.length - 1].text += `\n${line}`
+    const label = m?.[1]
+    const previous = entries.at(-1)
+    if (label !== undefined) entries.push({ label, text: line })
+    else if (previous) previous.text += `\n${line}`
     else preamble += `${line}\n`
   }
   if (entries.length < 2) return undefined
   const items = entries.map((e) => item(store, e.label, e.text.trimEnd()))
-  // The instructions before the first entry ("Use a matching skill…") are context too.
+  // The instructions before the first entry ("Use a matching skill\u2026") are context too.
   return preamble.trim() ? [item(store, "(preamble)", preamble.trimEnd()), ...items] : items
 }
 
 /** How many listed entries a listing part holds, leaving out its preamble. */
-export const entries = (items: PartItem[]) => items.filter((i) => i.label !== "(preamble)").length
+export const entries = (items: PartItem[]): number => items.filter((i) => i.label !== "(preamble)").length
 
 /** One part per turn for all tool output, with one item per call. */
 export function toolResultPart(results: PartItem[]): ContextPart | null {

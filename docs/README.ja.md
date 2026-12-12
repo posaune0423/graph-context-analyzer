@@ -24,26 +24,14 @@
 
 ## クイックスタート
 
-グローバルインストールなしで起動できます。npm 版には Node.js 24 以降、JSR 版には Deno 2.9 以降が必要です。
+Node.js 24 以降で、次のコマンドを実行します。
 
 ```sh
-npx @posaune0423/gta
-deno run -A jsr:@posaune0423/gta
+npx @posaune0423/gta@latest
 ```
 
-Deno の[依存パッケージの最小公開経過時間](https://docs.deno.com/go/minimum-dependency-age)の設定により、公開直後の JSR
-版を実行できないことがあります。Deno が公開からの経過時間が短いと報告した場合は、npm
-版を使うか、設定した時間が経過してから JSR 版を試してください。
-
-npm 版は Bun や pnpm でも起動できます。
-
-```sh
-bunx @posaune0423/gta
-pnpm dlx @posaune0423/gta
-```
-
-gta が表示する URL（通常は `http://127.0.0.1:4823/`）を開くと、直近 24
-時間のボードが表示されます。カレンダーで別の日付を開く間は、gta を起動したままにしてください。
+ターミナルに表示された URL（通常は `http://127.0.0.1:4823/`）を開くと、直近 24 時間のセッションが表示されます。
+起動中はカレンダーで別の日付に移動できます。終了するには Ctrl+C を押します。
 
 ## 対応データソース
 
@@ -58,19 +46,28 @@ gta が表示する URL（通常は `http://127.0.0.1:4823/`）を開くと、�
 
 ## インストール
 
-### JSR
+### グローバルインストールせずに実行する
 
-```sh
-deno install -g -A -n gta jsr:@posaune0423/gta
-```
+次のうち、普段使っているコマンドを 1 つ選んでください。npm、Bun、pnpm 経由では Node.js 24 以降、JSR 経由では Deno 2.9 以降を使います。
 
-JSR 版は、ボードを描画するたびに、そのバージョンに対応するファイルをネットワーク経由で取得します。
+| ツール     | コマンド                           |
+| ---------- | ---------------------------------- |
+| npm        | `npx @posaune0423/gta@latest`      |
+| Bun        | `bunx @posaune0423/gta@latest`     |
+| pnpm       | `pnpm dlx @posaune0423/gta@latest` |
+| Deno (JSR) | `deno run -A jsr:@posaune0423/gta` |
 
-### npm
+### `gta` コマンドをインストールする
 
-```sh
-npm install -g @posaune0423/gta
-```
+以降は `gta` と入力するだけで起動できます。次のどちらかを選んでください。
+
+| ツール     | コマンド                                         |
+| ---------- | ------------------------------------------------ |
+| npm        | `npm install -g @posaune0423/gta`                |
+| Deno (JSR) | `deno install -g -A -n gta jsr:@posaune0423/gta` |
+
+JSR 版はボードの描画時に、そのバージョンに対応するファイルを取得します。公開直後のバージョンは、
+Deno の[依存パッケージの最小公開経過時間](https://docs.deno.com/go/minimum-dependency-age)の設定によって利用できる時期が変わります。公開直後に試すには npm 版を使ってください。
 
 ### ソースから
 
@@ -85,12 +82,18 @@ deno install --global --allow-all --config deno.json --name gta ./src/cli.ts
 
 ## 使い方
 
+クイックスタートと同じコマンドの末尾に、用途に応じて引数を追加します。
+グローバルインストールした場合は、`npx @posaune0423/gta@latest` を `gta` に置き換えてください。
+
 ```sh
-gta
-gta serve --last 12h --port 4824 --open
-gta serve --from 2026-12-10 --to 2026-12-11
-gta build --last 2d --out board.html --json graph.json
-gta serve --account codex:default
+# 直近 12 時間のセッションをブラウザーで開く
+npx @posaune0423/gta@latest --last 12h --open
+
+# Codex は既定アカウントに絞り、ほかのプロバイダーも表示する
+npx @posaune0423/gta@latest serve --account codex:default
+
+# 直近 2 日分を HTML と JSON に書き出す
+npx @posaune0423/gta@latest build --last 2d --out board.html --json graph.json
 ```
 
 - `gta` と `gta serve` は、手元のマシンからだけアクセスできるサーバーを起動します。`--open` でブラウザーを開き、`--port`

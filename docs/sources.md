@@ -4,15 +4,15 @@
 
 ## Sessions
 
-| Source                                                               | Read by         | Gives                                                                                                |
-| -------------------------------------------------------------------- | --------------- | ---------------------------------------------------------------------------------------------------- |
+| Source                                                               | Read by              | Gives                                                                                                |
+| -------------------------------------------------------------------- | -------------------- | ---------------------------------------------------------------------------------------------------- |
 | `~/Library/Application Support/orca/agent-session-domain.db`         | `adapters/orca.ts`   | Orca sessions (`agent_session_records`): provider, native id, title, launch folder, model            |
 | same DB, `journal_items`                                             | `adapters/orca.ts`   | Turns for providers without a readable transcript (Antigravity, OpenCode, Cursor, Copilot)           |
 | `~/.claude/projects/<cwd-slug>/<session>.jsonl`                      | `adapters/claude.ts` | Claude Code turns, usage per API call, and the context attachments                                   |
 | `~/.claude/projects/<cwd-slug>/<session>/subagents/agent-<id>.jsonl` | `adapters/claude.ts` | Claude subagents; `agent-<id>.meta.json` names the parent's `toolUseId` and the agent type           |
 | `~/.codex/sessions/YYYY/MM/DD/rollout-<local time>-<thread>.jsonl`   | `adapters/codex.ts`  | Codex turns, `token_usage_record` per response, developer and context messages                       |
-| `~/.orca/bots/<slug>/bot.json`                                       | `adapters/bots.ts`  | Bot names; a session launched in a bot folder is a bot chat                                          |
-| `/Applications/Orca.app/…/renderer/assets/<mascot>-<hash>.svg`       | `adapters/bots.ts`  | The bot picture: `bot.json` `avatar: "mascot:D1"` → `D1-<hash>.svg`, embedded once in `Graph.images` |
+| `~/.orca/bots/<slug>/bot.json`                                       | `adapters/bots.ts`   | Bot names; a session launched in a bot folder is a bot chat                                          |
+| `/Applications/Orca.app/…/renderer/assets/<mascot>-<hash>.svg`       | `adapters/bots.ts`   | The bot picture: `bot.json` `avatar: "mascot:D1"` → `D1-<hash>.svg`, embedded once in `Graph.images` |
 
 Default transcript roots: `$CLAUDE_CONFIG_DIR/projects` (when set), `~/.claude/projects` and each Orca `claude-profiles/*/home/projects` for Claude; `$CODEX_HOME/sessions` (when set), `~/.codex/sessions`, `~/.codex/archived_sessions` and each Orca `codex-accounts/*/home/sessions` for Codex. Most profile homes link back to `~/.claude` and `~/.codex`; the collector dedupes by real path. `--claude-dir` or `--codex-dir` replaces that provider's whole default list. Transcripts written in the range that Orca does not track show as `external`.
 

@@ -1,5 +1,16 @@
+import { assertExists } from "@std/assert"
 import { Buffer } from "node:buffer"
-import type { ContextPart, Edge, EdgeKind, Graph, Provider, Role, Session, Usage } from "../../src/lib/contract.ts"
+import type {
+  ContextPart,
+  Edge,
+  EdgeKind,
+  Graph,
+  PartItem,
+  Provider,
+  Role,
+  Session,
+  Usage,
+} from "../../src/lib/contract.ts"
 import { BlobStore, item, part, toolResultPart } from "../../src/lib/parts.ts"
 import { cut, LIMITS } from "../../src/lib/text.ts"
 
@@ -13,7 +24,7 @@ const FROM = Date.parse("2026-12-10T00:00:00.000Z")
 const TO = FROM + 24 * 3600_000
 const SEC = 1000
 const MIN = 60 * SEC
-function mulberry32(seed: number) {
+function mulberry32(seed: number): () => number {
   let a = seed >>> 0
   return () => {
     a = (a + 0x6d2b79f5) >>> 0
@@ -23,7 +34,7 @@ function mulberry32(seed: number) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296
   }
 }
-function hash32(text: string) {
+function hash32(text: string): number {
   let h = 0x811c9dc5
   for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193)
   return h >>> 0
@@ -33,13 +44,15 @@ class Dice {
   constructor(r: () => number) {
     this.r = r
   }
-  int(lo: number, hi: number) {
+  int(lo: number, hi: number): number {
     return lo + Math.floor(this.r() * (hi - lo + 1))
   }
   pick<T>(xs: readonly T[]): T {
-    return xs[Math.floor(this.r() * xs.length)]
+    const value = xs[Math.floor(this.r() * xs.length)]
+    assertExists(value, "Cannot pick from an empty fixture array")
+    return value
   }
-  chance(p: number) {
+  chance(p: number): boolean {
     return this.r() < p
   }
   weighted<Key extends string>(table: Record<Key, number>): Key {
@@ -49,14 +62,16 @@ class Dice {
     }
     let roll = this.r() * entries.reduce((s, [, w]) => s + w, 0)
     for (const [key, w] of entries) if ((roll -= w) < 0) return key
-    return entries[entries.length - 1][0]
+    const last = entries.at(-1)
+    assertExists(last, "The fixture must provide at least one weight")
+    return last[0]
   }
-  hex(n: number) {
+  hex(n: number): string {
     let out = ""
     while (out.length < n) out += Math.floor(this.r() * 16).toString(16)
     return out
   }
-  uuid() {
+  uuid(): string {
     return `${this.hex(8)}-${this.hex(4)}-4${this.hex(3)}-a${this.hex(3)}-${this.hex(12)}`
   }
 }
@@ -69,7 +84,7 @@ const WORDS = (
 ).split(" ")
 const proseCache = new Map<string, string>()
 /** Filler text that depends only on the key, so the same key gives the same blob in every session. */
-function prose(key: string, chars: number) {
+function prose(key: string, chars: number): string {
   const cacheKey = `${key}\u0000${chars}`
   const hit = proseCache.get(cacheKey)
   if (hit) return hit
@@ -77,7 +92,8 @@ function prose(key: string, chars: number) {
   let out = ""
   while (out.length < chars) {
     const words = Array.from({ length: d.int(7, 18) }, () => d.pick(WORDS))
-    out += `${words[0][0].toUpperCase()}${words.join(" ").slice(1)}.${d.chance(0.15) ? "\n\n" : " "}`
+    const joint = words.join(" ")
+    out += `${joint.charAt(0).toUpperCase()}${joint.slice(1)}.${d.chance(0.15) ? "\n\n" : " "}`
   }
   proseCache.set(cacheKey, out)
   return out
@@ -255,7 +271,7 @@ const PACE = {
   worker: { dur: [40 * SEC, 6 * MIN], gap: [5 * SEC, 2 * MIN] },
   sub: { dur: [30 * SEC, 4 * MIN], gap: [2 * SEC, 20 * SEC] },
   long: { dur: [20 * SEC, 3 * MIN], gap: [20 * SEC, 5 * MIN] },
-}
+} as const
 const MODELS = {
   opus: { name: "claude-opus-4-7", window: 1_000_000, usage: true },
   sonnet: { name: "claude-sonnet-4-6", window: 200_000, usage: true },
@@ -263,7 +279,7 @@ const MODELS = {
   codex: { name: "gpt-5.3-codex", window: 400_000, usage: true },
   gemini: { name: "gemini-3-pro", window: null, usage: false },
   kimi: { name: "kimi-k2.5", window: null, usage: false },
-}
+} as const
 
 type Pace = keyof typeof PACE
 type Model = (typeof MODELS)[keyof typeof MODELS]
@@ -358,7 +374,7 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}): Graph {
       `memory:${cwd}`,
       () => part(store, "memory", "MEMORY.md", prose(`memory:${cwd}`, 900 + (hash32(cwd) % 2400))),
     )
-  function baseFor(provider: Provider, role: Role, cwd: string, persona: string | null, start: number) {
+  function baseFor(provider: Provider, role: Role, cwd: string, persona: string | null, start: number): ContextPart[] {
     const base = [systemPart(provider)]
     if (persona) base.push(personaPart(persona))
     base.push(instructionsPart(provider, cwd))
@@ -395,7 +411,8 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}): Graph {
       : `~/.local/share/opencode/storage/session/ses_${d.hex(12)}.json`
     const p = PACE[o.pace]
     const times = []
-    let t = Math.max(FROM, o.start)
+    const start = Math.max(FROM, o.start)
+    let t = start
     for (let i = 0; i < o.turns; i++) {
       const end = t + d.int(p.dur[0], p.dur[1])
       if (end > TO - MIN && times.length) break
@@ -418,7 +435,7 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}): Graph {
       source,
       turnsBefore: o.turnsBefore ?? 0,
       carriedIn: 0,
-      base: o.role === "system" ? [] : baseFor(o.provider, o.role, o.cwd, o.persona ?? null, times[0].start),
+      base: o.role === "system" ? [] : baseFor(o.provider, o.role, o.cwd, o.persona ?? null, start),
       turns: [],
     }
     const dr: Draft = { s, model: o.model, pace: o.pace, times, inbox: new Map(), returns: new Map() }
@@ -426,9 +443,14 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}): Graph {
     return dr
   }
   /** First turn at or after `at` that no other agent has claimed yet. */
-  function freeTurn(dr: Draft, at: number, min = 0) {
-    for (let i = min; i < dr.times.length; i++) if (dr.times[i].start >= at && !dr.inbox.has(i)) return i
-    return null
+  function freeTurn(dr: Draft, at: number, min = 0): number | null {
+    const index = dr.times.findIndex((time, i) => i >= min && time.start >= at && !dr.inbox.has(i))
+    return index === -1 ? null : index
+  }
+  function turnTime(draft: Draft, index: number): Draft["times"][number] {
+    const time = draft.times[index]
+    assertExists(time, `Expected fixture turn ${index} in ${draft.s.title}`)
+    return time
   }
   function send(
     kind: EdgeKind,
@@ -438,13 +460,13 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}): Graph {
     bi: number | null,
     subject: string,
     body: string,
-  ) {
+  ): void {
     // A message that starts a turn lands just before it; a returned result or an unanswered one, when the sender stops.
     const at = bi !== null && kind !== "subagent_done"
-      ? b.times[bi].start - SEC
+      ? turnTime(b, bi).start - SEC
       : ai !== null
-      ? a.times[ai].end
-      : b.times[0].start
+      ? turnTime(a, ai).end
+      : turnTime(b, 0).start
     const blob = store.put(body, LIMITS.prompt)
     edges.push({
       id: `e${edges.length + 1}`,
@@ -466,7 +488,7 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}): Graph {
       b.inbox.set(bi, { from: a.s.id, kind, label: `${kind} from ${a.s.title}`, body })
     }
   }
-  function spawnSubagents(parent: Draft, count: number, budget: Budget) {
+  function spawnSubagents(parent: Draft, count: number, budget: Budget): void {
     for (let k = 0; k < count && budget.left > 0 && parent.times.length > 1; k++) {
       const j = d.int(0, parent.times.length - 2)
       const codex = parent.s.provider === "codex"
@@ -480,7 +502,7 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}): Graph {
         cwd: parent.s.cwd ?? d.pick(REPOS),
         parentId: parent.s.id,
         persona: codex ? null : `agent type: ${type}`,
-        start: parent.times[j].start + d.int(10, 60) * SEC,
+        start: turnTime(parent, j).start + d.int(10, 60) * SEC,
         turns: d.chance(0.2) ? d.int(5, 12) : d.int(2, 6),
         pace: "sub",
       })
@@ -499,7 +521,7 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}): Graph {
     }
   }
   let systemBox: Draft | null = null
-  function coordinator(budget: Budget, first: boolean) {
+  function coordinator(budget: Budget, first: boolean): void {
     const cwd = d.pick(REPOS)
     const slug = first ? "release-captain" : d.pick(BOT_SLUGS)
     const long = first || d.chance(0.4)
@@ -531,7 +553,7 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}): Graph {
         model: codex ? MODELS.codex : turns > 12 || d.chance(0.5) ? MODELS.opus : MODELS.sonnet,
         cwd,
         parentId: bot.s.id,
-        start: bot.times[di].end + d.int(5, 40) * SEC,
+        start: turnTime(bot, di).end + d.int(5, 40) * SEC,
         turns,
         pace: "worker",
       })
@@ -545,7 +567,7 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}): Graph {
       const last = worker.times.length - 1
       if ((first && w === 0) || (!first && last > 2 && d.chance(0.45))) {
         const j = d.int(1, Math.max(1, last - 1))
-        const qi = freeTurn(bot, worker.times[j].start, di + 1)
+        const qi = freeTurn(bot, turnTime(worker, j).start, di + 1)
         send(
           "question",
           worker,
@@ -568,7 +590,7 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}): Graph {
           worker,
           j,
           bot,
-          freeTurn(bot, worker.times[j].start, di + 1),
+          freeTurn(bot, turnTime(worker, j).start, di + 1),
           "Approve schema change?",
           fill("The migration drops a column in {module}. Approve before I run it?"),
         )
@@ -581,7 +603,7 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}): Graph {
             title: "Orca items",
             model: MODELS.opus,
             cwd,
-            start: worker.times[last].start,
+            start: turnTime(worker, last).start,
             turns: 3,
             pace: "bot",
           })
@@ -603,14 +625,14 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}): Graph {
         worker,
         last,
         bot,
-        freeTurn(bot, worker.times[last].end, di + 1),
+        freeTurn(bot, turnTime(worker, last).end, di + 1),
         `${doneKind}: ${task}`,
         fill(`Done: ${task}. Branch feature/{module}-${d.hex(4)}. 42 tests passed.`),
       )
     }
     systemBox = null
   }
-  function botPair(budget: Budget) {
+  function botPair(budget: Budget): void {
     if (budget.left < 2) return isolated(budget)
     const cwd = d.pick(REPOS)
     const [sa, sb] = [d.pick(BOT_SLUGS), d.pick(BOT_SLUGS)]
@@ -647,10 +669,10 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}): Graph {
       [b, a, "question"],
       [a, b, "status"],
     ]
-    let cursor = b.times[0].start
+    let cursor = turnTime(b, 0).start
     for (const [from, to, kind] of pairs) {
       const fi = freeTurn(from, cursor) ?? from.times.length - 1
-      const ti = freeTurn(to, from.times[fi].start, 1)
+      const ti = freeTurn(to, turnTime(from, fi).start, 1)
       send(
         kind,
         from,
@@ -660,10 +682,10 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}): Graph {
         fill(`${kind}: {module}`),
         fill(`About {feature} in {module}: ${prose(`pair:${kind}`, 240)}`),
       )
-      cursor = ti === null ? cursor : to.times[ti].end
+      cursor = ti === null ? cursor : turnTime(to, ti).end
     }
   }
-  function chatWithSubagents(budget: Budget) {
+  function chatWithSubagents(budget: Budget): void {
     const chat = draft({
       provider: "claude",
       role: "chat",
@@ -678,7 +700,7 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}): Graph {
     spawnSubagents(chat, d.int(1, 3), budget)
   }
   let isolatedCount = 0
-  function isolated(budget: Budget) {
+  function isolated(budget: Budget): void {
     const n = isolatedCount++
     const provider = n === 0
       ? "antigravity"
@@ -744,7 +766,7 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}): Graph {
     }
     return { run_shell_command: 40, read_file: 35, edit: 20, web_fetch: 5 }
   }
-  function callResult(tool: string) {
+  function callResult(tool: string): PartItem {
     const target = /read|Read|Edit|Write|apply_patch|edit/.test(tool)
       ? d.pick(FILES)
       : /Grep|Glob/.test(tool)
@@ -765,7 +787,7 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}): Graph {
       tokens: Math.ceil(full / 4),
     })
   }
-  function finalize(dr: Draft) {
+  function finalize(dr: Draft): void {
     const s = dr.s
     let context = s.base.reduce((sum, p) => sum + p.tokens, 0)
     const hidden = s.turnsBefore * d.int(1500, 4000)
@@ -844,8 +866,12 @@ export function makeGraph({ sessions = 12, seed = 1 } = {}): Graph {
         added,
       }
     })
-    s.startedAt = s.turns[0].startedAt
-    s.endedAt = s.turns[s.turns.length - 1].endedAt
+    const first = s.turns[0]
+    const last = s.turns.at(-1)
+    assertExists(first, "The fixture must start with a turn")
+    assertExists(last, "The fixture must end with a turn")
+    s.startedAt = first.startedAt
+    s.endedAt = last.endedAt
   }
   for (const dr of drafts) finalize(dr)
   return {

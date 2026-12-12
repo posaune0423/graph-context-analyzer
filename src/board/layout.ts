@@ -92,7 +92,8 @@ export function layout(boxes: Box[], links: Link[], rowOffset: RowOffset, aspect
       for (const { c, off } of kids) place(c, depth + 1, y + off)
     }
     for (const id of ids) if (!treeParent.has(id)) place(id, 0, Math.max(0, ...cursor))
-    return { ids, first: rank.get(ids[0]) ?? 0, cols, h: Math.max(...cursor) - GAP_Y, local }
+    const [first] = ids
+    return { ids, first: first === undefined ? 0 : rank.get(first) ?? 0, cols, h: Math.max(...cursor) - GAP_Y, local }
   })
   placed.sort((a, b) => a.first - b.first)
 

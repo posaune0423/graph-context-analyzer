@@ -1,12 +1,22 @@
-// deno-lint-ignore-file no-explicit-any
 // Codex rollouts: <CODEX_HOME>/sessions/YYYY/MM/DD/rollout-<local time>-<thread id>.jsonl.
 import type { ContextPart, PartKind } from "../lib/contract.ts"
 import type { RawSession } from "../application/history.ts"
 import { BlobStore, entries, item, listingItems, part, sectionItems, splitPart, toolResultPart } from "../lib/parts.ts"
 import { cut, LIMITS } from "../lib/text.ts"
-import { blockText, parseFromHeader, promptPart, promptPreview, summarizeInput, TurnBuilder } from "./transcript.ts"
+import {
+  blockText,
+  numberValue,
+  parseFromHeader,
+  promptPart,
+  promptPreview,
+  record,
+  records,
+  summarizeInput,
+  textValue,
+  TurnBuilder,
+} from "./transcript.ts"
 
-type Entry = Record<string, any>
+type Entry = Record<string, unknown>
 
 const BASE_KINDS = new Set<PartKind>([
   "system",
@@ -27,7 +37,7 @@ function classify(store: BlobStore, text: string, role: "developer" | "user"): C
   const kind = (k: PartKind, label: string, opts?: Parameters<typeof part>[4]) => part(store, k, label, text, opts)
   if (head.startsWith("# AGENTS.md instructions for") || head.startsWith("<user_instructions>")) {
     const items = sectionItems(store, text, /^# (AGENTS\.md instructions for .+|[^\n]+\.md)$/gm)
-    return splitPart(store, "instructions", head.split("\n", 1)[0].replace(/^# /, ""), text, items)
+    return splitPart(store, "instructions", (head.split("\n", 1)[0] ?? head).replace(/^# /, ""), text, items)
   }
   if (head.startsWith("<environment_context>")) return kind("environment", "environment context")
   if (head.startsWith("<permissions instructions>")) return kind("environment", "permissions")
@@ -56,22 +66,28 @@ function classify(store: BlobStore, text: string, role: "developer" | "user"): C
 
 function toolsPart(store: BlobStore, tools: Entry[]): ContextPart {
   const items = tools.flatMap((t) =>
-    t.type === "namespace" && Array.isArray(t.tools)
-      ? t.tools.map((n: Entry) =>
+    t["type"] === "namespace" && Array.isArray(t["tools"])
+      ? records(t["tools"]).map((n) =>
         item(
           store,
-          `${t.name}.${n.name}`,
-          `${n.description ?? ""}\n\n${JSON.stringify(n.parameters ?? n.format ?? {}, null, 1)}`,
+          `${t["name"]}.${n["name"]}`,
+          `${n["description"] ?? ""}\n\n${JSON.stringify(n["parameters"] ?? n["format"] ?? {}, null, 1)}`,
         )
       )
-      : [item(store, t.name ?? "tool", `${t.description ?? ""}\n\n${JSON.stringify(t.parameters ?? {}, null, 1)}`)]
+      : [
+        item(
+          store,
+          textValue(t["name"]) ?? "tool",
+          `${t["description"] ?? ""}\n\n${JSON.stringify(t["parameters"] ?? {}, null, 1)}`,
+        ),
+      ]
   )
   return part(store, "tools", `tools (${items.length})`, null, { items })
 }
 
 /** Nested tool names inside a code-mode `exec` call, e.g. tools.exec_command(...). */
 function nestedTools(input: string): string[] {
-  return [...input.matchAll(/\btools\.(\w+)\s*\(/g)].map((m) => m[1])
+  return [...input.matchAll(/\btools\.(\w+)\s*\(/g)].flatMap(([, name]) => name === undefined ? [] : [name])
 }
 
 const SKILL_FILE = /([\w.-]+)\/SKILL\.md/g
@@ -116,96 +132,103 @@ export function parseCodex(file: string, text: string, store: BlobStore): RawSes
     if (!line) continue
     let e: Entry
     try {
-      e = JSON.parse(line)
+      e = record(JSON.parse(line))
     } catch {
       continue
     }
-    const at: string = e.timestamp ?? turn?.endedAt ?? ""
-    const p: Entry = e.payload ?? {}
+    const at = textValue(e["timestamp"]) ?? turn?.endedAt ?? ""
+    const p = record(e["payload"])
+    const turnKey = textValue(p["turn_id"])
+    const kind = textValue(p["type"])
     // A record that opens the next turn must not stretch the current one.
-    const opensTurn = (e.type === "turn_context" && p.turn_id && p.turn_id !== turnId) ||
-      (e.type === "event_msg" && (p.type === "task_started" || p.type === "turn_started") && p.turn_id !== turnId)
+    const opensTurn = (e["type"] === "turn_context" && turnKey && turnKey !== turnId) ||
+      (e["type"] === "event_msg" && (kind === "task_started" || kind === "turn_started") && turnKey !== turnId)
     if (!opensTurn) turn?.touch(at)
 
-    if (e.type === "session_meta") {
-      session.nativeId = p.id ?? session.nativeId
-      session.cwd = p.cwd ?? null
-      window = p.context_window ?? window
-      const spawn = p.source?.subagent?.thread_spawn
+    if (e["type"] === "session_meta") {
+      session.nativeId = textValue(p["id"]) ?? session.nativeId
+      session.cwd = textValue(p["cwd"]) ?? null
+      window = numberValue(p["context_window"]) ?? window
+      const spawn = record(record(p["source"])["subagent"])["thread_spawn"]
       if (spawn) {
-        session.parentNativeId = spawn.parent_thread_id ?? null
-        session.subtitle = [spawn.agent_nickname, spawn.agent_role].filter(Boolean).join(" · ") || null
-        session.title = spawn.agent_path ?? null
+        const child = record(spawn)
+        session.parentNativeId = textValue(child["parent_thread_id"]) ?? null
+        session.subtitle = [child["agent_nickname"], child["agent_role"]].filter(Boolean).join(" \u00b7 ") || null
+        session.title = textValue(child["agent_path"]) ?? null
       }
-      const base = p.base_instructions?.text ?? (typeof p.instructions === "string" ? p.instructions : null)
+      const base = textValue(record(p["base_instructions"])["text"]) ?? textValue(p["instructions"])
       if (base) session.base.push(splitPart(store, "system", "base instructions", base, sectionItems(store, base)))
       continue
     }
-    if (e.type === "turn_context") {
-      session.model = p.model ?? session.model
-      session.cwd ??= p.cwd ?? null
-      if (p.turn_id && p.turn_id !== turnId) {
+    if (e["type"] === "turn_context") {
+      session.model = textValue(p["model"]) ?? session.model
+      session.cwd ??= textValue(p["cwd"]) ?? null
+      if (turnKey && turnKey !== turnId) {
         if (turnId) finish()
-        turnId = p.turn_id
+        turnId = turnKey
       }
       continue
     }
-    if (e.type === "event_msg" && (p.type === "task_complete" || p.type === "turn_complete")) session.finishedAt = at
-    if (e.type === "event_msg" && (p.type === "task_started" || p.type === "turn_started")) {
-      if (!p.turn_id || p.turn_id !== turnId) {
+    if (e["type"] === "event_msg" && (kind === "task_complete" || kind === "turn_complete")) session.finishedAt = at
+    if (e["type"] === "event_msg" && (kind === "task_started" || kind === "turn_started")) {
+      if (!turnKey || turnKey !== turnId) {
         finish()
-        turnId = p.turn_id ?? null
+        turnId = turnKey ?? null
       }
       session.finishedAt = null
-      window = p.model_context_window ?? window
+      window = numberValue(p["model_context_window"]) ?? window
       current(at)
       continue
     }
-    if (e.type === "token_usage_record" && p.usage) {
+    if (e["type"] === "token_usage_record" && p["usage"]) {
       sawUsageRecords = true
       replied = true
-      const u = p.usage
-      const cacheRead = u.cached_input_tokens ?? 0
-      const cacheWrite = u.cache_write_input_tokens ?? 0
-      current(at).call(p.response_id ?? `${at}:${done.length}`, {
-        input: Math.max(0, (u.input_tokens ?? 0) - cacheRead - cacheWrite),
+      const u = record(p["usage"])
+      const cacheRead = numberValue(u["cached_input_tokens"]) ?? 0
+      const cacheWrite = numberValue(u["cache_write_input_tokens"]) ?? 0
+      current(at).call(textValue(p["response_id"]) ?? `${at}:${done.length}`, {
+        input: Math.max(0, (numberValue(u["input_tokens"]) ?? 0) - cacheRead - cacheWrite),
         cacheRead,
         cacheWrite,
-        output: u.output_tokens ?? 0,
+        output: numberValue(u["output_tokens"]) ?? 0,
       })
-      session.model = p.model ?? session.model
+      session.model = textValue(p["model"]) ?? session.model
       continue
     }
-    if (e.type === "event_msg" && p.type === "token_count") {
-      window = p.info?.model_context_window ?? window
-      const u = p.info?.last_token_usage
-      if (!sawUsageRecords && u) {
+    if (e["type"] === "event_msg" && kind === "token_count") {
+      const info = record(p["info"])
+      window = numberValue(info["model_context_window"]) ?? window
+      if (!sawUsageRecords && info["last_token_usage"]) {
+        const u = record(info["last_token_usage"])
         replied = true
-        const cacheRead = u.cached_input_tokens ?? 0
+        const cacheRead = numberValue(u["cached_input_tokens"]) ?? 0
         current(at).call(`${at}:${done.length}`, {
-          input: Math.max(0, (u.input_tokens ?? 0) - cacheRead),
+          input: Math.max(0, (numberValue(u["input_tokens"]) ?? 0) - cacheRead),
           cacheRead,
           cacheWrite: 0,
-          output: u.output_tokens ?? 0,
+          output: numberValue(u["output_tokens"]) ?? 0,
         })
       }
       continue
     }
-    if (e.type !== "response_item") continue
+    if (e["type"] !== "response_item") continue
 
-    if (p.type === "additional_tools" && Array.isArray(p.tools)) {
-      addContext(toolsPart(store, p.tools), at)
+    if (kind === "additional_tools" && Array.isArray(p["tools"])) {
+      addContext(toolsPart(store, records(p["tools"])), at)
       continue
     }
-    if (p.type === "message") {
-      const texts: string[] = (p.content ?? []).map((c: Entry) => c.text ?? "").filter((t: string) => t.trim())
-      if (p.role === "assistant") {
+    if (kind === "message") {
+      const texts = records(p["content"]).flatMap((c) => {
+        const text = textValue(c["text"])
+        return text?.trim() ? [text] : []
+      })
+      if (p["role"] === "assistant") {
         const last = texts.at(-1)
         if (last) current(at).reply = cut(last, LIMITS.reply)
         continue
       }
       for (const t of texts) {
-        const ctx = classify(store, t, p.role === "developer" ? "developer" : "user")
+        const ctx = classify(store, t, p["role"] === "developer" ? "developer" : "user")
         if (ctx === "skip") continue
         if (ctx) {
           addContext(ctx, at)
@@ -224,29 +247,29 @@ export function parseCodex(file: string, text: string, store: BlobStore): RawSes
       }
       continue
     }
-    if (p.type === "agent_message") {
+    if (kind === "agent_message") {
       // Mail between Codex agents; the payload itself is usually encrypted.
-      const parts: Entry[] = p.content ?? []
-      const body = parts.map((c) => c.text ?? "").join("")
-      const text = parts.some((c) => c.type === "encrypted_content") ? `${body}(payload encrypted)` : body
+      const parts = records(p["content"])
+      const body = parts.map((c) => c["text"] ?? "").join("")
+      const text = parts.some((c) => c["type"] === "encrypted_content") ? `${body}(payload encrypted)` : body
       const tb = current(at)
       tb.prompt ||= promptPreview(text)
-      tb.added.push(part(store, "message", `from ${p.author ?? "agent"}`, text, { limit: LIMITS.prompt }))
+      tb.added.push(part(store, "message", `from ${p["author"] ?? "agent"}`, text, { limit: LIMITS.prompt }))
       continue
     }
     if (
-      p.type === "function_call" ||
-      p.type === "custom_tool_call" ||
-      p.type === "local_shell_call" ||
-      p.type === "web_search_call"
+      kind === "function_call" ||
+      kind === "custom_tool_call" ||
+      kind === "local_shell_call" ||
+      kind === "web_search_call"
     ) {
       const t = current(at)
-      const name: string = p.name ?? p.type.replace(/_call$/, "")
-      const raw = typeof p.input === "string"
-        ? p.input
-        : typeof p.arguments === "string"
-        ? p.arguments
-        : JSON.stringify(p.action ?? p.arguments ?? {})
+      const name = textValue(p["name"]) ?? kind.replace(/_call$/, "")
+      const raw = typeof p["input"] === "string"
+        ? p["input"]
+        : typeof p["arguments"] === "string"
+        ? p["arguments"]
+        : JSON.stringify(p["action"] ?? p["arguments"] ?? {})
       const nested = nestedTools(raw)
       for (const n of nested.length ? nested : [name]) t.tool(nested.length ? `${name}:${n}` : n)
       let parsed: unknown = raw
@@ -255,17 +278,22 @@ export function parseCodex(file: string, text: string, store: BlobStore): RawSes
       } catch {
         /* code-mode input is JavaScript, not JSON */
       }
-      const label = typeof parsed === "object" ? summarizeInput(name, parsed) : `${name} · ${cut(raw, 80)}`
-      calls.set(p.call_id ?? p.id ?? "", { label, skills: [...raw.matchAll(SKILL_FILE)].map((m) => m[1]) })
+      const label = typeof parsed === "object" ? summarizeInput(name, parsed) : `${name} \u00b7 ${cut(raw, 80)}`
+      calls.set(textValue(p["call_id"] ?? p["id"]) ?? "", {
+        label,
+        skills: [...raw.matchAll(SKILL_FILE)].flatMap(([, name]) => name === undefined ? [] : [name]),
+      })
       continue
     }
-    if (p.type === "function_call_output" || p.type === "custom_tool_call_output") {
+    if (kind === "function_call_output" || kind === "custom_tool_call_output") {
       const t = current(at)
-      const call = calls.get(p.call_id ?? "")
-      const out = typeof p.output === "string" ? p.output : blockText(p.output?.content ?? p.output)
+      const call = calls.get(textValue(p["call_id"]) ?? "")
+      const out = typeof p["output"] === "string"
+        ? p["output"]
+        : blockText(record(p["output"])["content"] ?? p["output"])
       if (call?.skills.length) {
         t.added.push(
-          part(store, "skill", `skill · ${[...new Set(call.skills)].join(", ")}`, out, { limit: LIMITS.skill }),
+          part(store, "skill", `skill \u00b7 ${[...new Set(call.skills)].join(", ")}`, out, { limit: LIMITS.skill }),
         )
       } else {
         t.results.push(item(store, call?.label ?? "tool result", out, { limit: LIMITS.result }))

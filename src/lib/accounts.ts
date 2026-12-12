@@ -38,7 +38,9 @@ export function readAccountLabels(file: string): ReadonlyMap<string, string> {
 }
 
 /** Publish only neutral IDs and explicit display names. Account directory names can contain identifiers. */
-export function accountLabels(labels?: ReadonlyMap<string, string>) {
+export function accountLabels(
+  labels?: ReadonlyMap<string, string>,
+): (provider: Provider, home: string | null, shared?: boolean) => Account {
   const defaultHomes = {
     claude: canonicalPath(path.join(os.homedir(), ".claude")),
     codex: canonicalPath(path.join(os.homedir(), ".codex")),

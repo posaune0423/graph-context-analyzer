@@ -1,0 +1,99 @@
+# LLM Guide: Graph Context Analyzer
+
+gta is a CLI for exploring coding-agent conversations on a zoomable board. It
+shows sessions, turns, messages and handoffs, with context breakdowns and
+provider-reported token usage where available.
+
+## Install and run
+
+Use Deno 2.9 or later for JSR, or Node.js 24 or later for npm. These commands
+show the CLI help without reading transcripts. Remove `--help` to start the
+board.
+
+    npx @posaune0423/gta@latest --help
+    deno run -A jsr:@posaune0423/gta --help
+
+For a global `gta` command, choose one installer:
+
+    deno install -g -A -n gta jsr:@posaune0423/gta
+    npm install -g @posaune0423/gta
+
+    gta --help
+    gta serve --help
+    gta build --help
+
+Deno's minimum dependency age can delay access to a new JSR release. The JSR
+package fetches versioned board assets when it renders the board.
+
+## Commands and flags
+
+- `gta` or `gta serve` starts the live board on `http://127.0.0.1:4823/`.
+  The range flags set the first view. Keep the server running to query other
+  periods from the calendar. Use `--port <n>` to choose a port or `--port 0`
+  for an available port.
+- `gta build` exports one range as a self-contained HTML file with embedded
+  transcript text. Use `--out <file.html>` to override the default location
+  under `~/.cache/graph-context-analyzer/` and `--json <file.json>` for an
+  additional graph export.
+- Both commands default to the last 24 hours. Set `--from <time>` and
+  `--to <time>` for explicit bounds, or use `--last <N>m|h|d` for a duration
+  ending at `--to` or now. A date without a time uses local time and includes
+  the whole day when passed to `--to`. Use `--open` to launch the result in
+  your browser.
+- Repeat `--account <id>` to select accounts within their providers.
+  Copy IDs from account chip tooltips or the board URL. Providers without
+  an account selection remain visible.
+- Repeat `--claude-home <dir>` or `--codex-home <dir>` to add account homes.
+  `--account-config <file.json>` maps home paths to display names. Relative
+  paths in that JSON resolve relative to the file.
+- `--claude-dir <dir>` and `--codex-dir <dir>` replace that provider's default
+  transcript roots. These flags can be repeated and used alongside explicit
+  account homes. `--orca-dir <dir>` overrides Orca's data directory.
+  `--bots-dir <dir>` and `--orca-app <path>` override bot metadata and
+  mascot assets.
+
+## Local sources
+
+- Claude Code reads JSONL project and subagent transcripts from
+  `~/.claude/projects`, `$CLAUDE_CONFIG_DIR/projects` when set, and
+  `claude-profiles/*/home/projects` under the Orca data directory.
+- Codex reads JSONL rollouts from `sessions` and `archived_sessions` under
+  `~/.codex`, `$CODEX_HOME` when set, and `codex-accounts/*/home` under
+  the Orca data directory.
+- Orca reads `agent-session-domain.db` for session records and journal
+  turns, and `orchestration.db` for dispatches and messages. Its default
+  data directory is `~/Library/Application Support/orca`.
+- Antigravity, OpenCode, Cursor and GitHub Copilot CLI sessions come from
+  Orca's records and journal.
+- Orca bot names come from `~/.orca/bots`. Bot mascot assets come from
+  `/Applications/Orca.app` by default.
+
+## Privacy
+
+gta reads local transcripts and serves the board on loopback only. The board
+and exported files can contain original prompts, replies and tool output.
+Keep exports private. Never paste real transcripts, board exports or
+screenshots of real data into issues or pull requests. Use synthetic fixtures
+for tests and bug reports.
+
+## Repository layout
+
+- `src/cli.ts` dispatches to `src/commands/serve.ts` and
+  `src/commands/build.ts`. `src/lib/cli.ts` handles source flags.
+- `src/adapters/` reads local history. `src/application/` assembles and
+  filters the graph. `src/lib/contract.ts` defines the shared graph format.
+- `src/lib/accounts.ts` resolves account homes and labels.
+  `src/lib/account-filter.ts` shares filtering rules with the board.
+- `src/server/` serves the HTML, graph JSON and transcript text.
+  `src/lib/render.ts` builds the board HTML.
+- `src/board/` implements the browser UI. `src/board/data.ts` handles
+  requests and caching.
+- `tests/` covers the collectors, server and board. Synthetic test data
+  belongs in `tests/fixtures/`.
+
+## Documentation
+
+- README: https://github.com/posaune0423/graph-context-analyzer/blob/main/README.md
+- CONTRIBUTING: https://github.com/posaune0423/graph-context-analyzer/blob/main/CONTRIBUTING.md
+- Data sources and graph mapping: https://github.com/posaune0423/graph-context-analyzer/blob/main/docs/sources.md
+- Release guide: https://github.com/posaune0423/graph-context-analyzer/blob/main/docs/releasing.md

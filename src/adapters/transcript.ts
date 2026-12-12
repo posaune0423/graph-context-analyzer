@@ -3,28 +3,47 @@ import type { RawTurn } from "../application/history.ts"
 import { BlobStore, item, part } from "../lib/parts.ts"
 import { cut, LIMITS } from "../lib/text.ts"
 
+/** Fields used by the adapters come from versioned on-disk records. */
+export function record(value: unknown): Record<string, unknown> {
+  return isRecord(value) ? value : {}
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object"
 }
 
+export function records(value: unknown): Record<string, unknown>[] {
+  return Array.isArray(value) ? value.filter(isRecord) : []
+}
+
+export function textValue(value: unknown): string | undefined {
+  return typeof value === "string" ? value : undefined
+}
+
+export function numberValue(value: unknown): number | undefined {
+  return typeof value === "number" ? value : undefined
+}
+
 export function summarizeInput(name: string, input: unknown): string {
   if (!isRecord(input)) return name
-  const pick = input.command ??
-    input.cmd ??
-    input.file_path ??
-    input.path ??
-    input.pattern ??
-    input.skill ??
-    input.description ??
-    input.url ??
-    input.query
+  const pick = input["command"] ??
+    input["cmd"] ??
+    input["file_path"] ??
+    input["path"] ??
+    input["pattern"] ??
+    input["skill"] ??
+    input["description"] ??
+    input["url"] ??
+    input["query"]
   const detail = typeof pick === "string" ? pick : Object.values(input).find((v) => typeof v === "string")
-  return detail ? `${name} · ${cut(String(detail), 80)}` : name
+  return detail ? `${name} \u00b7 ${cut(String(detail), 80)}` : name
 }
 
 export function blockText(content: unknown): string {
   if (typeof content === "string") return content
-  if (Array.isArray(content)) return content.map((b) => (typeof b === "string" ? b : (b?.text ?? ""))).join("\n")
+  if (Array.isArray(content)) {
+    return content.map((b: unknown) => (typeof b === "string" ? b : (record(b)["text"] ?? ""))).join("\n")
+  }
   return ""
 }
 
@@ -39,7 +58,7 @@ export class TurnBuilder {
   results: PartItem[] = []
   private toolCounts = new Map<string, number>()
   private calls = new Map<
-    string,
+    string | undefined,
     { context: number; input: number; cacheRead: number; cacheWrite: number; output: number }
   >()
   window: number | null = null
@@ -49,20 +68,20 @@ export class TurnBuilder {
     this.endedAt = at
   }
 
-  touch(at: string | undefined) {
+  touch(at: string | undefined): void {
     if (at && at > this.endedAt) this.endedAt = at
   }
 
-  tool(name: string) {
+  tool(name: string): void {
     this.toolCounts.set(name, (this.toolCounts.get(name) ?? 0) + 1)
   }
 
   /** Record one model call; repeated ids (one per content block) count once. */
-  call(id: string, u: { input: number; cacheRead: number; cacheWrite: number; output: number }) {
+  call(id: string | undefined, u: { input: number; cacheRead: number; cacheWrite: number; output: number }): void {
     this.calls.set(id, { ...u, context: u.input + u.cacheRead + u.cacheWrite })
   }
 
-  hasCalls() {
+  hasCalls(): boolean {
     return this.calls.size > 0
   }
 
@@ -109,7 +128,7 @@ function mergeRepeats(parts: ContextPart[]): ContextPart[] {
     if (prev) {
       prev.n += 1
       prev.part.tokens += p.tokens
-      prev.part.label = `${prev.label} ×${prev.n}`
+      prev.part.label = `${prev.label} \u00d7${prev.n}`
       continue
     }
     const copy = { ...p }
@@ -121,7 +140,7 @@ function mergeRepeats(parts: ContextPart[]): ContextPart[] {
 
 const TASK_MARK = "\n=== TASK ===\n"
 
-/** Row preview of a prompt: agent mail drops its "──── From:" header, a dispatch its worker preamble. */
+/** Row preview of a prompt: agent mail drops its "\u2500\u2500\u2500\u2500 From:" header, a dispatch its worker preamble. */
 export function promptPreview(text: string): string {
   const task = text.indexOf(TASK_MARK)
   if (task >= 0) return cut(text.slice(task + TASK_MARK.length))
@@ -146,10 +165,11 @@ export function promptPart(store: BlobStore, text: string, label?: string): Cont
   return part(store, kind, label ?? "dispatch", null, { items })
 }
 
-/** Orca prefixes agent mail with "──── From: NAME (handle) (type) ────". */
+/** Orca prefixes agent mail with "\u2500\u2500\u2500\u2500 From: NAME (handle) (type) \u2500\u2500\u2500\u2500". */
 export function parseFromHeader(text: string): { handle: string; type: string } | null {
   const first = text.trimStart().split("\n", 1)[0]
-  if (!first.startsWith("──── From:")) return null
-  const m = /\(([^()\s]+)\) \(([a-z_]+)\) ─+\s*$/.exec(first)
-  return m ? { handle: m[1].toLowerCase(), type: m[2] } : null
+  if (!first?.startsWith("\u2500\u2500\u2500\u2500 From:")) return null
+  const m = /\(([^()\s]+)\) \(([a-z_]+)\) \u2500+\s*$/.exec(first)
+  const [, handle, type] = m ?? []
+  return handle !== undefined && type !== undefined ? { handle: handle.toLowerCase(), type } : null
 }
