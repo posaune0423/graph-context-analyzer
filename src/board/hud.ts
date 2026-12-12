@@ -32,7 +32,7 @@ export function createHud(
   cal: HTMLElement,
   accountMenu: HTMLElement,
   actions: HudActions,
-): { render: (next: HudProps) => void; closeOverlay: () => boolean } {
+): { render: (next: HudProps) => void; closeOverlay: (restoreFocus?: boolean) => boolean } {
   let props: HudProps | null = null
 
   function closeCalendar(): boolean {
@@ -142,7 +142,7 @@ export function createHud(
     periodBtn.append(`${fmtDayClock(period.from)} \u2192 ${fmtDayClock(period.to)}`, h("i", "caret"))
     periodBtn.addEventListener("click", () => (cal.hidden ? openCalendar(periodBtn) : closeCalendar()))
 
-    const items: HTMLElement[] = [h("b", null, "graph context"), periodBtn]
+    const items: HTMLElement[] = [periodBtn]
     if (next.error) {
       const err = h("span", "err", "could not load")
       err.title = next.error
@@ -212,7 +212,7 @@ export function createHud(
     }
   }
 
-  return { render, closeOverlay: () => closeAccounts(true) || closeCalendar() }
+  return { render, closeOverlay: (restoreFocus = true) => closeAccounts(restoreFocus) || closeCalendar() }
 }
 
 function legend(views: Iterable<SessionView>): HTMLElement {

@@ -19,6 +19,7 @@ import {
   providerCounts,
 } from "./filter.ts"
 import { createHud } from "./hud.ts"
+import type { Point } from "./layout.ts"
 import { fmtEst, GROUPS, turnKey } from "./model.ts"
 import {
   type BarData,
@@ -34,7 +35,6 @@ import { bounds, buildWorld, type Hit, hitAt, moved, raise, type World } from ".
 
 const MIN_K = 0.01
 const MAX_K = 3
-const HUD_H = 44
 const ANIM_MS = 200
 const PREFETCH_MS = 150 // hovering this long fetches what the panel would show
 
@@ -68,12 +68,25 @@ let loading: AbortController | null = null
 let loadError: string | null = null
 let world: World
 
-const hud = createHud(byId("hud"), byId("cal"), byId("account-menu"), {
+const compactLayout = matchMedia("(max-width: 600px)")
+const hudElement = byId("hud")
+const hudBottom = () => hudElement.getBoundingClientRect().bottom
+const hudControls = byId("hud-controls")
+const hudToggle = byId<HTMLButtonElement>("hud-toggle")
+const hud = createHud(hudControls, byId("cal"), byId("account-menu"), {
   pickDays,
   toggleProvider,
   toggleAccount,
   resetAccounts,
 })
+
+function setHudOpen(open: boolean): void {
+  if (!open) hud.closeOverlay(false)
+  hudControls.hidden = !open
+  hudToggle.setAttribute("aria-expanded", String(open))
+}
+setHudOpen(!compactLayout.matches)
+hudToggle.addEventListener("click", () => setHudOpen(hudControls.hidden === true))
 
 function renderHud(): void {
   hud.render({
@@ -100,7 +113,11 @@ function rebuild(): void {
   focus = null
   // A press that began on the old world must not act on it after the swap.
   if (gesture) [gesture.card, gesture.hit] = [null, null]
-  world = buildWorld(byAccount(byProvider(inPeriod, hidden), accounts), innerWidth / Math.max(1, innerHeight - HUD_H))
+  world = buildWorld(
+    byAccount(byProvider(inPeriod, hidden), accounts),
+    innerWidth / Math.max(1, innerHeight - hudBottom()),
+    compactLayout.matches,
+  )
   select(keepTarget(selected, world.graph))
   renderHud()
 }
@@ -197,6 +214,7 @@ function toggleProvider(p: Provider, only: boolean): void {
 
 type View = { x: number; y: number; k: number }
 const view: View = { x: 0, y: 0, k: 1 }
+const coarsePointer = matchMedia("(pointer: coarse)")
 const paintedView: View = { ...view } // pointer hits follow the pixels in the last completed frame
 const lastPan = { x: 0, y: 0 }
 let raf = 0
@@ -234,14 +252,14 @@ function coversWorld(s: Scene): boolean {
   return inside(bounds(s.world)) && s.world.edgeViews.every((v) => inside(v.box))
 }
 
-function drawFrame(s: Scene): Level {
+function drawFrame(s: Scene, level: Level): void {
   Object.assign(paintedView, s.view)
-  if (!panning || s.dragged || s.world.cards.size < 1000 || levelOf(s.view.k) !== "far") return draw(ctx, s)
+  if (!panning || s.dragged || s.world.cards.size < 1000 || level !== "far") return draw(ctx, s, level)
   const { x, y, k } = s.view
   const { dpr } = s
   // Bound the extra RGBA backing store to 32 MiB, shrinking the overscan on Retina displays.
   const maxPixels = 8 * 1024 * 1024
-  if (canvas.width * canvas.height > maxPixels) return draw(ctx, s)
+  if (canvas.width * canvas.height > maxPixels) return draw(ctx, s, level)
   let pad = Math.ceil(128 * dpr)
   while ((canvas.width + 2 * pad) * (canvas.height + 2 * pad) > maxPixels) pad = Math.floor(pad / 2)
   const w = canvas.width + 2 * pad
@@ -252,11 +270,11 @@ function drawFrame(s: Scene): Level {
     (!overview.whole && (Math.abs(x - overview.x) * dpr > pad || Math.abs(y - overview.y) * dpr > pad))
   ) {
     const raster = overview?.ctx ?? document.createElement("canvas").getContext("2d", { alpha: false })
-    if (!raster) return draw(ctx, s)
+    if (!raster) return draw(ctx, s, level)
     if (raster.canvas.width !== w) raster.canvas.width = w
     if (raster.canvas.height !== h) raster.canvas.height = h
     const region = { ...s, w: w / dpr, h: h / dpr, view: { x: x + pad / dpr, y: y + pad / dpr, k } }
-    draw(raster, region)
+    draw(raster, region, level)
     overview = { ctx: raster, x, y, k, dpr, whole: coversWorld(region) }
   }
   ctx.setTransform(1, 0, 0, 1, 0, 0)
@@ -271,19 +289,20 @@ function drawFrame(s: Scene): Level {
     drawBackground(ctx, { ...s, view: paintedView })
   }
   ctx.drawImage(overview.ctx.canvas, dx - pad, dy - pad)
-  return "far"
 }
 
 function frame(now: number): void {
   raf = 0
   if (anim) stepAnimation(now)
-  const dpr = devicePixelRatio || 1
+  // Two samples per CSS pixel keep labels sharp while bounding the canvas fill cost on touchscreens.
+  const dpr = Math.min(devicePixelRatio || 1, coarsePointer.matches ? 2 : Infinity)
   const [w, hgt] = [innerWidth, innerHeight]
   if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(hgt * dpr)) {
     canvas.width = Math.round(w * dpr)
     canvas.height = Math.round(hgt * dpr)
   }
-  const level = drawFrame(scene(w, hgt, dpr))
+  const level = levelOf(view.k, compactLayout.matches)
+  drawFrame(scene(w, hgt, dpr), level)
   // The level is on the element for tests and styles; it changes in the frame the scale crosses a threshold.
   if (level !== drawn) canvas.dataset["level"] = drawn = level
   const p = `${Math.round(view.k * 100)}%`
@@ -320,6 +339,7 @@ function scene(w: number, hgt: number, dpr: number): Scene {
 }
 
 addEventListener("resize", requestDraw)
+coarsePointer.addEventListener("change", requestDraw)
 // Moving the window to a screen with another pixel ratio redraws at the new density.
 function watchDpr(): void {
   matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener(
@@ -334,8 +354,11 @@ function watchDpr(): void {
 watchDpr()
 
 const clampK = (k: number) => Math.min(MAX_K, Math.max(MIN_K, k))
-const visibleW = () => innerWidth - (panel.hidden ? 0 : panel.offsetWidth)
-const center = () => ({ x: visibleW() / 2, y: innerHeight / 2 })
+const visibleW = () => innerWidth - (panel.hidden || compactLayout.matches ? 0 : panel.offsetWidth)
+const visibleBottom = () => panel.hidden || !compactLayout.matches ? innerHeight : panel.getBoundingClientRect().top
+const center = () => ({ x: visibleW() / 2, y: (hudBottom() + visibleBottom()) / 2 })
+// Leave neighboring cards in view on a phone. Manual pinch can still zoom all the way in.
+const autoScaleLimit = () => compactLayout.matches ? Math.min(1, innerWidth * 0.62 / CARD_W) : 1
 
 /** The view at scale k that keeps the world point under the screen point (px, py) where it is. */
 function zoomedAt(from: View, px: number, py: number, k: number): View {
@@ -374,12 +397,14 @@ function fit(animate = true): void {
   const { x0, y0, x1, y1 } = bounds(world)
   const pad = 40
   const w = visibleW()
-  const hgt = innerHeight - HUD_H
-  const k = clampK(Math.min(1, (w - pad * 2) / (x1 - x0), (hgt - pad * 2) / (y1 - y0)))
-  const to = { k, x: (w - (x1 - x0) * k) / 2 - x0 * k, y: HUD_H + (hgt - (y1 - y0) * k) / 2 - y0 * k }
+  const top = hudBottom()
+  const hgt = visibleBottom() - top
+  const k = clampK(Math.min(autoScaleLimit(), (w - pad * 2) / (x1 - x0), (hgt - pad * 2) / (y1 - y0)))
+  const to = { k, x: (w - (x1 - x0) * k) / 2 - x0 * k, y: top + (hgt - (y1 - y0) * k) / 2 - y0 * k }
   if (animate) return animateTo(to)
   anim = null
   Object.assign(view, to)
+  if (pinch) startPinch()
   requestDraw()
 }
 
@@ -403,8 +428,9 @@ function reveal(t: Target): void {
     if (!card) return
     y = t.kind === "turn" ? (card.anchors.get(t.index) ?? HEAD_Y) : Math.min(card.h / 2, 240)
   }
-  const k = Math.max(view.k, 0.9)
-  animateTo({ k, x: visibleW() / 2 - (card.x + CARD_W / 2) * k, y: innerHeight / 2 - (card.y + y) * k }, 260)
+  const k = Math.max(view.k, Math.min(0.9, autoScaleLimit()))
+  const c = center()
+  animateTo({ k, x: c.x - (card.x + CARD_W / 2) * k, y: c.y - (card.y + y) * k }, 260, c)
 }
 
 // Selection: the target, plus what it lights; everything else dims.
@@ -494,6 +520,24 @@ type Gesture = {
   card: Card | null
 }
 let gesture: Gesture | null = null
+const touches = new Map<number, Point>()
+let pinch: { from: View; center: Point; distance: number } | null = null
+
+function touchPair(): { center: Point; distance: number } | null {
+  const contacts = touches.values()
+  const a = contacts.next().value
+  const b = contacts.next().value
+  if (!a || !b) return null
+  return {
+    center: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+    distance: Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)),
+  }
+}
+
+function startPinch(): void {
+  const pair = touchPair()
+  pinch = pair && { ...pair, from: { ...view } }
+}
 
 const toWorld = (cx: number, cy: number) => ({
   x: (cx - paintedView.x) / paintedView.k,
@@ -505,7 +549,24 @@ function hitAtClient(cx: number, cy: number): Hit | null {
 }
 
 board.addEventListener("pointerdown", (e) => {
-  if (e.button !== 0 || gesture) return
+  if (e.button !== 0) return
+  if (e.pointerType === "touch" && (!gesture || touches.has(gesture.pid))) {
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    if (touches.size > 1) {
+      board.setPointerCapture(e.pointerId)
+      if (touches.size === 2) {
+        if (gesture?.moved && gesture.card) moved(world, gesture.card, true)
+        gesture = null
+        hover = null
+        anim = null
+        startPinch()
+        document.body.classList.add("dragging")
+        requestDraw()
+      }
+      return
+    }
+  }
+  if (gesture || pinch) return
   if (focus) requestDraw()
   focus = null
   const hit = hitAtClient(e.clientX, e.clientY)
@@ -517,6 +578,21 @@ board.addEventListener("pointerdown", (e) => {
 })
 
 board.addEventListener("pointermove", (e) => {
+  if (touches.has(e.pointerId)) {
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    if (pinch) {
+      const pair = touchPair()
+      if (pair) {
+        const k = clampK(pinch.from.k * pair.distance / pinch.distance)
+        const { x, y } = pinch.center
+        Object.assign(view, zoomedAt(pinch.from, x, y, k))
+        view.x += pair.center.x - x
+        view.y += pair.center.y - y
+        requestDraw()
+      }
+      return
+    }
+  }
   const g = gesture
   if (!g || e.pointerId !== g.pid) return
   if (!g.moved) {
@@ -544,16 +620,34 @@ board.addEventListener("pointermove", (e) => {
 })
 
 function endGesture(e: PointerEvent): void {
+  if (touches.delete(e.pointerId) && pinch) {
+    startPinch()
+    if (!pinch) {
+      // The last finger can keep panning, even when it began on a card.
+      const remaining = touches.entries().next().value
+      if (remaining) {
+        const [pid, { x, y }] = remaining
+        gesture = { pid, x0: x, y0: y, x, y, moved: true, hit: null, card: null }
+      }
+    }
+    return
+  }
   const g = gesture
   if (!g || e.pointerId !== g.pid) return
   gesture = null
   document.body.classList.remove("dragging")
   if (g.moved && g.card) moved(world, g.card, true)
-  if (!g.moved && e.type === "pointerup") click(g.hit)
+  if (!g.moved && e.type === "pointerup") {
+    click(g.hit)
+    if (compactLayout.matches && !panel.hidden && e.clientY > visibleBottom() - 16) {
+      view.y += center().y - e.clientY
+    }
+  }
   requestDraw()
 }
 board.addEventListener("pointerup", endGesture)
 board.addEventListener("pointercancel", endGesture)
+board.addEventListener("lostpointercapture", endGesture)
 
 function click(hit: Hit | null): void {
   if (hit?.kind === "card") {
@@ -657,7 +751,7 @@ function say(f: Focus): void {
   announce.textContent = row?.kind === "turn"
     ? `Turn ${row.view.turn.index + 1} of ${s.title || s.id}: ${row.view.turn.prompt || "no prompt"}`
     : row?.kind === "more"
-    ? `${f.card.expanded ? "Show the first 30 turns" : `${row.hidden} more turns`}, press Enter`
+    ? `${f.card.expanded ? `Show the first ${f.card.previewTurns} turns` : `${row.hidden} more turns`}, press Enter`
     : `${s.role} session ${s.title || s.id}, ${s.provider}, ${s.turns.length} turns`
 }
 
@@ -672,9 +766,10 @@ function focusOn(f: Focus): void {
   const sx1 = sx0 + CARD_W * view.k
   const sy0 = view.y + y0 * view.k
   const sy1 = view.y + y1 * view.k
-  if (sx0 < 0 || sx1 > visibleW() || sy0 < HUD_H || sy1 > innerHeight) {
+  if (sx0 < 0 || sx1 > visibleW() || sy0 < hudBottom() || sy1 > visibleBottom()) {
     const k = view.k
-    animateTo({ k, x: visibleW() / 2 - (card.x + CARD_W / 2) * k, y: innerHeight / 2 - ((y0 + y1) / 2) * k }, 220)
+    const c = center()
+    animateTo({ k, x: c.x - (card.x + CARD_W / 2) * k, y: c.y - ((y0 + y1) / 2) * k }, 220, c)
   }
   requestDraw()
 }
@@ -684,7 +779,8 @@ const tabOrder = () => [...world.cards.values()].sort((a, b) => a.x - b.x || a.y
 
 /** Start from the card nearest the middle of the view. */
 function focusCenter(): void {
-  const c = toWorld(visibleW() / 2, innerHeight / 2)
+  const { x, y } = center()
+  const c = toWorld(x, y)
   let best: Card | null = null
   let bestD = Infinity
   for (const card of world.cards.values()) {
@@ -829,7 +925,7 @@ function barTip(e: PointerEvent, data: BarData, at: number): void {
 }
 
 document.addEventListener("pointermove", (e) => {
-  if (gesture) return
+  if (gesture || pinch || e.pointerType === "touch") return
   const target = e.target as Element
   if (target !== canvas) {
     setHover(null)
@@ -856,7 +952,7 @@ document.addEventListener("pointermove", (e) => {
   const row = hit?.kind === "card" && hit.row !== null ? hit.card.rows[hit.row] : null
   if (hit?.kind !== "card" || row?.kind !== "turn") return hideTip()
   const t = row.view
-  const g = BAR[levelOf(paintedView.k)]
+  const g = BAR[levelOf(paintedView.k, compactLayout.matches)]
   const x = toWorld(e.clientX, e.clientY).x - hit.card.x - g.x
   if (x < 0 || x > g.w) return hideTip()
   barTip(e, t, x / ((t.total / hit.card.view.maxTotal) * g.w))
@@ -864,6 +960,11 @@ document.addEventListener("pointermove", (e) => {
 
 board.addEventListener("pointerleave", () => {
   if (!gesture) setHover(null)
+})
+
+compactLayout.addEventListener("change", () => {
+  rebuild()
+  fit(false)
 })
 
 rebuild()

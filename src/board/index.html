@@ -22,7 +22,12 @@
       Tab and the arrow keys move between sessions and their turns, Enter opens the details, Escape closes them.
     </p>
     <div id="announce" class="sr-only" aria-live="polite"></div>
-    <header id="hud"></header>
+    <header id="hud">
+      <button type="button" id="hud-toggle" aria-expanded="true" aria-controls="hud-controls">
+        <b>Graph context</b><i class="caret" aria-hidden="true"></i>
+      </button>
+      <div id="hud-controls"></div>
+    </header>
     <div id="cal" role="dialog" aria-label="Pick the days to show" hidden></div>
     <div id="account-menu" role="dialog" aria-label="Filter by account" hidden></div>
     <div id="zoom">

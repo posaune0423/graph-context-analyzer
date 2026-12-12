@@ -25,7 +25,7 @@ export type World = {
 
 export const boxOf = (c: Card): Box => ({ x0: c.x, y0: c.y, x1: c.x + CARD_W, y1: c.y + c.h })
 
-export function buildWorld(graph: Graph, aspect: number): World {
+export function buildWorld(graph: Graph, aspect: number, compact = false): World {
   const index = indexGraph(graph)
   const views = new Map(graph.sessions.map((x) => [x.id, viewSession(x)]))
   const childrenOf = new Map<string, string[]>()
@@ -37,7 +37,7 @@ export function buildWorld(graph: Graph, aspect: number): World {
   }
 
   const cards = new Map<string, Card>()
-  for (const v of views.values()) cards.set(v.s.id, buildCard(v))
+  for (const v of views.values()) cards.set(v.s.id, buildCard(v, compact))
   const positions = layout(
     [...cards.values()].map((c) => ({
       id: c.view.s.id,

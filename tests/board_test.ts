@@ -15,7 +15,7 @@ import { byPeriod, keepTarget } from "../src/board/filter.ts"
 import { viewSession } from "../src/board/model.ts"
 import { layout } from "../src/board/layout.ts"
 import { buildWorld, hitAt, moved, raise } from "../src/board/world.ts"
-import { type Card, ROW_H } from "../src/board/cards.ts"
+import { type Card, ROW_H, setExpanded } from "../src/board/cards.ts"
 import { type Curve, distance, type EdgeView, slice, visiblePart } from "../src/board/edges.ts"
 import { makeGraph } from "./fixtures/synthetic-graph.ts"
 
@@ -105,6 +105,25 @@ describe("child card placement", () => {
       expect(child.y - parent.y).toBe(firstTurn === null ? 0 : 10)
     }
   })
+})
+
+test("card previews keep all turns accessible after expanding and collapsing", () => {
+  const g = graph([session("a", [turn(0, 0), ...Array.from({ length: 31 }, (_, i) => turn(i + 1, i + 1))])])
+  for (const compact of [true, false]) {
+    const limit = compact ? 5 : 30
+    const card = buildWorld(g, 1, compact).cards.get("a")
+    assert(card)
+    const preview = card.rows
+    expect(preview.filter((r) => r.kind === "turn")).toHaveLength(limit)
+    expect(preview.at(-1)).toEqual({ kind: "more", hidden: 32 - limit })
+    expect(card.anchors.has(limit)).toBe(false)
+    setExpanded(card, true)
+    expect(card.rows.filter((r) => r.kind === "turn")).toHaveLength(32)
+    expect(card.anchors.has(31)).toBe(true)
+    setExpanded(card, false)
+    expect(card.rows).toEqual(preview)
+    expect(card.anchors.has(31)).toBe(false)
+  }
 })
 
 describe("card peak", () => {
