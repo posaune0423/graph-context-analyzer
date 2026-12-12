@@ -15,7 +15,8 @@ deno task check
 ```
 
 Pass any gta command and flags after `deno task gta`. The `check` task runs formatting checks, lint, type checks, and
-tests. Run `deno task test` to run the tests on their own. TypeScript tests in `tests/` cover the collectors, account
+tests. The pre-commit hook and CI both use the formatter and lint scopes in `deno.json`. The formatter skips `dist/`
+because it contains generated npm output. Run `deno task test` to run the tests on their own. TypeScript tests in `tests/` cover the collectors, account
 handling, and the board. Use only synthetic data in `tests/fixtures/`.
 
 Never attach real transcripts, board exports, or screenshots of real data to an issue or pull request. Use the synthetic

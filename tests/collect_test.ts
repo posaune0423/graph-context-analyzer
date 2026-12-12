@@ -65,7 +65,7 @@ const claudeAssistant = (
   sessionId: ID.coordNative,
   message: { id, model: "claude-opus-5-5", content, usage },
 })
-function writeClaude(projects: string, botDir: string) {
+function writeClaude(projects: string, botDir: string): void {
   const dir = path.join(projects, "-tmp-bot")
   jsonl(path.join(dir, `${ID.coordNative}.jsonl`), [
     {
@@ -135,7 +135,7 @@ function writeClaude(projects: string, botDir: string) {
     }),
     claudeUser(
       "2026-12-11T10:40:00Z",
-      "──── From: Worker (structworker_w1) (worker_done) ────\nSubject: done\nFeature X shipped </script><img src=x>",
+      "\u2500\u2500\u2500\u2500 From: Worker (structworker_w1) (worker_done) \u2500\u2500\u2500\u2500\nSubject: done\nFeature X shipped </script><img src=x>",
     ),
     claudeAssistant("2026-12-11T10:41:00Z", "msg_3", [{ type: "text", text: "thanks" }]),
     { type: "ai-title", aiTitle: "Coordinator" },
@@ -168,7 +168,7 @@ function writeClaude(projects: string, botDir: string) {
   )
 }
 // A parent whose only turn is before the range, with a child that runs inside it.
-function writeOrphanChild(projects: string) {
+function writeOrphanChild(projects: string): void {
   const parent = "cccccccc-0000-4000-8000-000000000007"
   const dir = path.join(projects, "-tmp-other")
   jsonl(path.join(dir, `${parent}.jsonl`), [
@@ -196,7 +196,7 @@ function writeOrphanChild(projects: string) {
 }
 
 // A Codex child of the worker that is still running: it never recorded task_complete.
-function writeCodexChild(sessions: string) {
+function writeCodexChild(sessions: string): void {
   jsonl(path.join(sessions, "2026", "12", "11", `rollout-2026-12-11T19-20-00-${ID.codexChild}.jsonl`), [
     {
       timestamp: "2026-12-11T10:20:00Z",
@@ -228,7 +228,7 @@ function writeCodexChild(sessions: string) {
   ])
 }
 
-function writeCodex(sessions: string) {
+function writeCodex(sessions: string): void {
   const at = (s: string) => `2026-12-11T10:${s}Z`
   jsonl(path.join(sessions, "2026", "12", "11", `rollout-2026-12-11T19-10-00-${ID.workerThread}.jsonl`), [
     {
@@ -367,7 +367,7 @@ function record(
     conversationName?: string
     accountHome?: { path: string }
   },
-) {
+): string {
   return JSON.stringify({
     sessionId: id,
     provider,
@@ -376,7 +376,7 @@ function record(
     ...extra,
   })
 }
-function writeOrca(dir: string, botDir: string) {
+function writeOrca(dir: string, botDir: string): void {
   mkdirSync(dir, { recursive: true })
   const s = new DatabaseSync(path.join(dir, "agent-session-domain.db"))
   s.exec("create table agent_session_records (session_id text primary key, record_json text not null)")
@@ -595,22 +595,23 @@ describe("collect", () => {
     const coord = byId(ID.coord)
     expect(coord.turnsBefore).toBe(1)
     expect(coord.turns.map((t) => t.index)).toEqual([1, 2])
-    expect(coord.turns[0].prompt).toBe("ship feature X")
+    expect(coord.turns[0]?.prompt).toBe("ship feature X")
     expect(Object.values(graph.blobs).some((b) => b.includes("old work"))).toBe(false)
   })
   test("decomposes the Claude base context into system sections, tools, instructions, memory and skills", () => {
     const base = Object.fromEntries(byId(ID.coord).base.map((p) => [p.kind, p]))
-    expect(base.system.items?.map((i) => i.label).sort()).toEqual(["(preamble)", "Harness", "Memory"])
-    expect(base.tools.items?.map((i) => i.label).sort()).toEqual(["Bash", "Read"])
-    expect(base.instructions.items?.[0].label).toContain("CLAUDE.md")
-    expect(base.memory.items?.[0].label).toContain("MEMORY.md")
-    expect(base.skills.items?.map((i) => i.label).sort()).toEqual(["alpha", "beta"])
+    expect(base["system"]?.items?.map((i) => i.label).sort()).toEqual(["(preamble)", "Harness", "Memory"])
+    expect(base["tools"]?.items?.map((i) => i.label).sort()).toEqual(["Bash", "Read"])
+    expect(base["instructions"]?.items?.[0]?.label).toContain("CLAUDE.md")
+    expect(base["memory"]?.items?.[0]?.label).toContain("MEMORY.md")
+    expect(base["skills"]?.items?.map((i) => i.label).sort()).toEqual(["alpha", "beta"])
   })
   test("records what each Claude turn added and its measured usage", () => {
     const turn = byId(ID.coord).turns[0]
+    assert(turn, "The fixture must have a turn")
     const kinds = turn.added.map((p) => p.kind)
     expect(kinds).toEqual(expect.arrayContaining(["prompt", "hook", "skill", "tool-result", "output"]))
-    expect(turn.added.find((p) => p.kind === "skill")?.label).toBe("skill · alpha")
+    expect(turn.added.find((p) => p.kind === "skill")?.label).toBe("skill \u00b7 alpha")
     expect(turn.usage).toMatchObject({
       requests: 2,
       peak: 5020,
@@ -632,6 +633,7 @@ describe("collect", () => {
         .sort(),
     ).toEqual(["(preamble)", "delta", "gamma"])
     const [turn] = worker.turns
+    assert(turn, "The fixture must have a turn")
     expect(turn.prompt).toBe("Build feature X")
     const dispatch = turn.added.find((p) => p.kind === "message")
     expect(dispatch?.items?.map((i) => i.label).sort()).toEqual(["Orca worker preamble", "task"])
@@ -641,7 +643,7 @@ describe("collect", () => {
         { name: "exec_command", count: 1 },
       ]),
     )
-    expect(turn.added.find((p) => p.kind === "skill")?.label).toBe("skill · gamma")
+    expect(turn.added.find((p) => p.kind === "skill")?.label).toBe("skill \u00b7 gamma")
     expect(turn.usage).toMatchObject({
       requests: 2,
       peak: 12000,
@@ -653,6 +655,7 @@ describe("collect", () => {
   })
   test("reads Antigravity turns from Orca's journal", () => {
     const [turn] = byId(ID.agy).turns
+    assert(turn, "The fixture must have a turn")
     expect(byId(ID.agy).source).toBe("orca-journal")
     expect(byId(ID.agy).account?.label).toMatch(/^antigravity:profile-[a-f0-9]{12}$/)
     expect(turn.prompt).toBe("translate the docs")
@@ -669,7 +672,7 @@ describe("collect", () => {
       toTurn: 0,
       subject: "Feature X",
     })
-    assert(dispatch?.blob != null, "The dispatch must point to its body")
+    assert(dispatch?.blob !== null && dispatch?.blob !== undefined, "The dispatch must point to its body")
     expect(graph.blobs[dispatch.blob]).toBe("Build feature X")
     expect(graph.edges.find((e) => e.kind === "worker_done")).toMatchObject({
       from: ID.worker,
@@ -678,8 +681,8 @@ describe("collect", () => {
       toTurn: 2,
       subject: "done",
     })
-    expect(byId(ID.coord).turns[1].from).toBe(ID.worker)
-    expect(byId(ID.coord).turns[1].prompt.startsWith("Subject: done")).toBe(true)
+    expect(byId(ID.coord).turns[1]?.from).toBe(ID.worker)
+    expect(byId(ID.coord).turns[1]?.prompt.startsWith("Subject: done")).toBe(true)
     expect(graph.edges.filter((e) => e.kind === "status").map((e) => e.from)).toEqual(["orca:items"])
   })
   test("links a Claude subagent both ways", () => {
@@ -711,8 +714,9 @@ describe("collect", () => {
 describe("renderBoard", () => {
   const dataOf = (html: string): Graph => {
     const m = /<script type="application\/json" id="graph-data">([\s\S]*?)<\/script>/.exec(html)
-    assert(m, "The board must include its graph data")
-    return JSON.parse(m[1])
+    const json = m?.[1]
+    assert(json !== undefined, "The board must include its graph data")
+    return JSON.parse(json)
   }
 
   test("inlines the graph so it round-trips, and transcript text cannot close the script tag", async () => {
@@ -767,8 +771,8 @@ describe("turn previews", () => {
       ]),
       new BlobStore(),
     )
-    expect(s).toMatchObject({ parentNativeId: "parent", subtitle: "Galileo · explorer" })
-    expect(s.turns[0].prompt).toBe("Message Type: NEW_TASK Task name: /root/routes (payload encrypted)")
+    expect(s).toMatchObject({ parentNativeId: "parent", subtitle: "Galileo \u00b7 explorer" })
+    expect(s.turns[0]?.prompt).toBe("Message Type: NEW_TASK Task name: /root/routes (payload encrypted)")
   })
 
   test("a Claude task notification shows its summary", () => {
@@ -779,11 +783,11 @@ describe("turn previews", () => {
       lines([{ type: "user", timestamp: "2026-12-11T10:00:00Z", message: { role: "user", content: notice } }]),
       new BlobStore(),
     )
-    expect(s.turns[0].prompt).toBe("task notification: Background command finished")
+    expect(s.turns[0]?.prompt).toBe("task notification: Background command finished")
   })
 })
 
-function gtaCommand(args: string[]) {
+function gtaCommand(args: string[]): Deno.Command {
   return new Deno.Command(Deno.execPath(), {
     args: [
       "run",
@@ -815,13 +819,14 @@ describe("gta serve", () => {
     const reader = proc.stdout.getReader()
     let out = ""
     while (!/board\s+(\S+)/.test(out)) {
+      // deno-lint-ignore no-await-in-loop -- Read stdout in order until the server announces its URL.
       const { value, done } = await reader.read()
       if (done) throw new Error(`gta serve exited: ${out}`)
       out += new TextDecoder().decode(value)
     }
-    const match = /board\s+(\S+)/.exec(out)
-    assert(match, "gta serve must print its board URL")
-    base = match[1]
+    const url = /board\s+(\S+)/.exec(out)?.[1]
+    assert(url, "gta serve must print its board URL")
+    base = url
   })
 
   afterAll(async () => {
@@ -858,7 +863,7 @@ describe("gta serve", () => {
     expect(light.blobs).toEqual({})
     expect(light.sessions).toEqual(full.sessions)
     const key = light.edges.find((e) => e.kind === "dispatch")?.blob
-    assert(key != null, "The dispatch must point to its body")
+    assert(key !== null && key !== undefined, "The dispatch must point to its body")
     const text = await fetch(`${base}blob/${encodeURIComponent(key)}`)
     expect(text.headers.get("content-type")).toContain("text/plain")
     expect(await text.text()).toBe("Build feature X")
@@ -922,6 +927,7 @@ describe("review fixes", () => {
 
   test("an Orca journal turn keeps its completion time when the next prompt comes later", () => {
     const [first, second] = byId(ID.agy).turns
+    assert(first && second, "The journal must have both turns")
     expect(first.endedAt).toBe("2026-12-11T10:25:00.000Z")
     expect(second.prompt).toBe("and the README")
   })
@@ -975,7 +981,7 @@ describe("review fixes", () => {
       ["[urgent] Fix the test", "2026-12-11T10:01:00Z"],
       ["", "2026-12-11T13:00:05Z"],
     ])
-    expect(s.turns[1].reply).toBe("Only a reply was recorded")
+    expect(s.turns[1]?.reply).toBe("Only a reply was recorded")
   })
 
   test("a SKILL.md read under a long path is still a skill", () => {
@@ -997,7 +1003,7 @@ describe("review fixes", () => {
       ]),
       new BlobStore(),
     )
-    expect(s.turns[0].added.find((p) => p.kind === "skill")?.label).toBe("skill · delta")
+    expect(s.turns[0]?.added.find((p) => p.kind === "skill")?.label).toBe("skill \u00b7 delta")
   })
 
   test("repeated injections fold only when their text matches", () => {
@@ -1005,7 +1011,7 @@ describe("review fixes", () => {
     const part = (blob: string): ContextPart => ({ kind: "harness", label: "reminder", tokens: 5, blob })
     t.added.push(part("a"), part("a"), part("b"))
     expect(t.build(() => null).added.map((p) => [p.label, p.blob])).toEqual([
-      ["reminder ×2", "a"],
+      ["reminder \u00d72", "a"],
       ["reminder", "b"],
     ])
   })
@@ -1095,7 +1101,7 @@ describe("second review round", () => {
       ]),
       new BlobStore(),
     )
-    expect(s.turns[0].added.find((p) => p.kind === "skill")?.label).toBe("skill · delta")
+    expect(s.turns[0]?.added.find((p) => p.kind === "skill")?.label).toBe("skill \u00b7 delta")
   })
 
   test("a listing's count leaves out its preamble", () => {
@@ -1108,15 +1114,16 @@ describe("second review round", () => {
       const reader = proc.stdout.getReader()
       let out = ""
       while (!/board\s+(\S+)/.test(out)) {
+        // deno-lint-ignore no-await-in-loop -- Read stdout in order until the server announces its URL.
         const { value, done } = await reader.read()
         if (done) throw new Error(`gta serve exited: ${out}`)
         out += new TextDecoder().decode(value)
       }
-      const match = /board\s+(\S+)/.exec(out)
-      assert(match, "gta serve must print its board URL")
-      const base = match[1]
+      const url = /board\s+(\S+)/.exec(out)?.[1]
+      assert(url, "gta serve must print its board URL")
+      const base = url
       const key = graph.edges.find((e) => e.kind === "dispatch")?.blob
-      assert(key != null, "The dispatch must point to its body")
+      assert(key !== null && key !== undefined, "The dispatch must point to its body")
       // A fresh server holds no text yet.
       expect((await fetch(`${base}blob/${encodeURIComponent(key)}`)).status).toBe(404)
       const res = await fetch(

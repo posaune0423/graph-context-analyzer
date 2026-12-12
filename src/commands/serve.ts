@@ -1,3 +1,4 @@
+// deno-lint-ignore-file no-console -- This CLI entry point writes user-facing output and errors.
 // Serve the board on localhost so its calendar can load any period: GET / renders, GET /graph.json collects,
 // GET /blob/<key>?from=&to= returns one transcript text the panel asks for, collecting the period again on a miss.
 import process from "node:process"

@@ -140,7 +140,7 @@ export function carryAfter(carried: number, baseTokens: number, turn: Pick<Turn,
   return carried + turn.added.reduce((n, p) => n + p.tokens, 0)
 }
 
-const CJK = /[　-鿿가-힯＀-￯]/gu
+const CJK = /[\u3000-\u9fff\uac00-\ud7af\uff00-\uffef]/gu
 
 /** Rough token count: one per CJK character, one per four other characters. */
 export function estimateTokens(text: string | null | undefined): number {

@@ -32,7 +32,7 @@ function img(cls: string, src: string, name: string): HTMLImageElement {
   return el
 }
 
-export const providerName = (p: Provider) => NAMES[p] ?? p
+export const providerName = (p: Provider): string => NAMES[p] ?? p
 
 /** The provider's mark as a data URL, for the canvas; undefined for a provider without one. */
 export const logoSrc = (p: Provider): string | undefined => LOGOS[p]

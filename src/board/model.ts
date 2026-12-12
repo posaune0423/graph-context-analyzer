@@ -161,7 +161,7 @@ export type Index = {
   byTurn: Map<string, Edge[]>
 }
 
-export const turnKey = (id: string, index: number) => `${id}#${index}`
+export const turnKey = (id: string, index: number): string => `${id}#${index}`
 
 export function indexGraph(graph: Graph): Index {
   const sessions = new Map(graph.sessions.map((s) => [s.id, s]))
@@ -182,7 +182,7 @@ export function indexGraph(graph: Graph): Index {
   return { sessions, bySession, byTurn }
 }
 
-/** Model families the chip tints by; the name's last path segment decides ("opencode/deepseek-…" is other). */
+/** Model families the chip tints by; the name's last path segment decides ("opencode/deepseek-\u2026" is other). */
 export type ModelFamily = "claude" | "gpt" | "gemini" | "other"
 export function modelFamily(model: string): ModelFamily {
   const name = model.slice(model.lastIndexOf("/") + 1).toLowerCase()
@@ -199,22 +199,22 @@ export function fmtTokens(n: number): string {
   return `${(n / 1_000_000).toFixed(n < 9_950_000 ? 1 : 0).replace(/\.0$/, "")}M`
 }
 
-/** Estimated numbers carry "≈"; measured ones do not. */
-export const fmtEst = (n: number, measured = false) => `${measured ? "" : "≈"}${fmtTokens(n)}`
+/** Estimated numbers carry "\u2248"; measured ones do not. */
+export const fmtEst = (n: number, measured = false): string => `${measured ? "" : "\u2248"}${fmtTokens(n)}`
 
 const clock = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", hour12: false })
 const day = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" })
 const full = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" })
 
-export const fmtClock = (iso: string) => clock.format(new Date(iso))
-export const fmtFull = (iso: string) => full.format(new Date(iso))
-export const fmtDayClock = (iso: string) => `${day.format(new Date(iso))} ${fmtClock(iso)}`
+export const fmtClock = (iso: string): string => clock.format(new Date(iso))
+export const fmtFull = (iso: string): string => full.format(new Date(iso))
+export const fmtDayClock = (iso: string): string => `${day.format(new Date(iso))} ${fmtClock(iso)}`
 
 export function fmtSpan(from: string, to: string): string {
   const a = new Date(from)
   const b = new Date(to)
   const end = a.toDateString() === b.toDateString() ? fmtClock(to) : fmtDayClock(to)
-  return `${fmtDayClock(from)}–${end}`
+  return `${fmtDayClock(from)}\u2013${end}`
 }
 
 export function fmtDuration(from: string, to: string): string {

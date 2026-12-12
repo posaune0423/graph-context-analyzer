@@ -3,7 +3,11 @@ import type { Graph } from "../lib/contract.ts"
 import type { GraphLoader, Period } from "../application/history.ts"
 
 /** Retain content-addressed text across pages, protecting the most recent graph even when it exceeds capacity. */
-export function createBlobCache(load: GraphLoader, capacity = 400_000_000) {
+export function createBlobCache(load: GraphLoader, capacity = 400_000_000): {
+  get: (key: string) => string | undefined
+  keep: (graph: Graph) => Graph
+  refill: (key: string, period: Period) => Promise<string | undefined>
+} {
   const blobs = new Map<string, string>()
   let blobChars = 0
 

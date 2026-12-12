@@ -16,6 +16,7 @@ import {
   type Seg,
   type SessionView,
   turnKey,
+  type TurnView,
 } from "./model.ts"
 
 export type Target = { kind: "session"; id: string } | { kind: "turn"; id: string; index: number } | {
@@ -52,7 +53,7 @@ function head(ctx: PanelCtx, title: string, sub: string, s?: Session): HTMLEleme
     text.append(id)
   }
   text.append(h("h2", null, title), h("div", "p-sub", sub))
-  const close = h("button", "p-close", "×")
+  const close = h("button", "p-close", "\u00d7")
   close.setAttribute("aria-label", "Close")
   close.addEventListener("click", ctx.close)
   el.append(text, close)
@@ -109,7 +110,7 @@ function blobText(ctx: PanelCtx, key: string | null): HTMLElement {
   const body = ctx.data.blob(key)
   if (typeof body === "string") return h("pre", "blob", body)
   if (body === null) return h("pre", "blob missing", "(not captured)")
-  const pre = h("pre", "blob loading", "loading…")
+  const pre = h("pre", "blob loading", "loading\u2026")
   body.then(
     (text) => {
       pre.className = text === null ? "blob missing" : "blob"
@@ -220,7 +221,7 @@ export function sessionPanel(ctx: PanelCtx, id: string): HTMLElement[] {
   const turns = `${s.turns.length}${s.turnsBefore ? ` (+${s.turnsBefore} before the range)` : ""}`
   const peak = `${fmtEst(view.peak, view.peakMeasured)}${view.window ? ` / ${fmtTokens(view.window)}` : ""}`
   return [
-    head(ctx, s.title || s.id, `${providerName(s.provider)} · ${s.role}`, s),
+    head(ctx, s.title || s.id, `${providerName(s.provider)} \u00b7 ${s.role}`, s),
     meta([
       ["Provider", providerName(s.provider)],
       ["Role", s.role],
@@ -249,8 +250,7 @@ export function sessionPanel(ctx: PanelCtx, id: string): HTMLElement[] {
   ]
 }
 
-function usageRows(view: SessionView, pos: number): HTMLElement {
-  const t = view.turns[pos]
+function usageRows(t: TurnView): HTMLElement {
   const u = t.turn.usage
   const el = h("div", "usage")
   if (!u) {
@@ -291,8 +291,8 @@ function edgeRow(ctx: PanelCtx, e: Edge, self: string, index: number | null): HT
   kind.style.color = edgeStyle(e.kind).color
   row.append(
     kind,
-    h("span", "dir", out ? "→" : "←"),
-    h("span", "l", `${title}${otherTurn === null ? "" : ` · T${otherTurn + 1}`}`),
+    h("span", "dir", out ? "\u2192" : "\u2190"),
+    h("span", "l", `${title}${otherTurn === null ? "" : ` \u00b7 T${otherTurn + 1}`}`),
     h("span", "sub", e.subject),
   )
   if (live) row.addEventListener("click", () => ctx.go(target))
@@ -319,7 +319,7 @@ export function turnPanel(ctx: PanelCtx, id: string, index: number): HTMLElement
   if (!turn.tools.length) tools.append(h("div", "empty", "none"))
   for (const tool of turn.tools) {
     const r = h("div", "u")
-    r.append(h("span", "l", tool.name), h("span", "t", `× ${tool.count}`))
+    r.append(h("span", "l", tool.name), h("span", "t", `\u00d7 ${tool.count}`))
     tools.append(r)
   }
 
@@ -332,12 +332,12 @@ export function turnPanel(ctx: PanelCtx, id: string, index: number): HTMLElement
   return [
     head(
       ctx,
-      `T${index + 1} · ${view.s.title || id}`,
-      `${fmtFull(turn.startedAt)} · ${fmtDuration(turn.startedAt, turn.endedAt)}`,
+      `T${index + 1} \u00b7 ${view.s.title || id}`,
+      `${fmtFull(turn.startedAt)} \u00b7 ${fmtDuration(turn.startedAt, turn.endedAt)}`,
       view.s,
     ),
     prompt,
-    section("Usage", usageRows(view, t.pos)),
+    section("Usage", usageRows(t)),
     section(`Context at peak ${fmtEst(t.peak, t.measured)}`, composition(t)),
     section(`Added this turn ${fmtEst(added)}`, parts(ctx, turn.added)),
     section("Tools", tools),
@@ -352,7 +352,7 @@ export function edgePanel(ctx: PanelCtx, id: string): HTMLElement[] {
   const end = (sid: string, turn: number | null) => {
     const title = ctx.index.sessions.get(sid)?.title ?? sid
     const target: Target = turn === null ? { kind: "session", id: sid } : { kind: "turn", id: sid, index: turn }
-    return link(ctx, `${title}${turn === null ? "" : ` · T${turn + 1}`}`, target)
+    return link(ctx, `${title}${turn === null ? "" : ` \u00b7 T${turn + 1}`}`, target)
   }
   const kind = h("span", "ek", e.kind)
   kind.style.color = edgeStyle(e.kind).color

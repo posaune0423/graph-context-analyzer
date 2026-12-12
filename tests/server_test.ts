@@ -20,7 +20,7 @@ function graph(blobs: Graph["blobs"]): Graph {
   }
 }
 
-function request(path: string, host = "localhost:4823") {
+function request(path: string, host = "localhost:4823"): Request {
   return new Request(`http://127.0.0.1:4823${path}`, { headers: { host } })
 }
 

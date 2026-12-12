@@ -1,6 +1,6 @@
 // Session cards as geometry: a header and one fixed-height row per turn, so a card's size and every row's
 // position follow from the data. Drawing (draw.ts) and hit testing read the same numbers; nothing is measured.
-import type { SessionView } from "./model.ts"
+import type { SessionView, TurnView } from "./model.ts"
 
 export const ROWS_SHOWN = 30
 export const CARD_W = 560
@@ -25,7 +25,7 @@ export const BAR: Record<Level, { x: number; w: number; y: number; h: number }> 
   near: { x: 301, w: 84, y: 6, h: 6 },
 }
 
-export type Row = { kind: "turn"; pos: number } | { kind: "note"; n: number } | { kind: "more"; hidden: number }
+export type Row = { kind: "turn"; view: TurnView } | { kind: "note"; n: number } | { kind: "more"; hidden: number }
 
 export type Card = {
   view: SessionView
@@ -44,19 +44,19 @@ export function buildCard(view: SessionView): Card {
 }
 
 /** List the first 30 turns, or all of them; the card's height and row anchors follow. */
-export function setExpanded(card: Card, expanded: boolean) {
+export function setExpanded(card: Card, expanded: boolean): void {
   const { turns, s } = card.view
   const rows: Row[] = []
   if (s.turnsBefore > 0) rows.push({ kind: "note", n: s.turnsBefore })
   const shown = expanded ? turns.length : Math.min(ROWS_SHOWN, turns.length)
-  for (let pos = 0; pos < shown; pos++) rows.push({ kind: "turn", pos })
+  for (const view of turns.slice(0, shown)) rows.push({ kind: "turn", view })
   if (turns.length > ROWS_SHOWN) rows.push({ kind: "more", hidden: turns.length - ROWS_SHOWN })
   card.expanded = expanded
   card.rows = rows
   card.h = ROWS_Y + rows.length * ROW_H + PAD + 1
   card.anchors.clear()
   rows.forEach((r, i) => {
-    if (r.kind === "turn") card.anchors.set(turns[r.pos].turn.index, ROWS_Y + i * ROW_H + ROW_H / 2)
+    if (r.kind === "turn") card.anchors.set(r.view.turn.index, ROWS_Y + i * ROW_H + ROW_H / 2)
   })
 }
 

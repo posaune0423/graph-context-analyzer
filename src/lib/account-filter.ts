@@ -10,10 +10,15 @@ const providerIds = {
   orca: true,
 } satisfies Record<Provider, true>
 
+export function isProvider(value: unknown): value is Provider {
+  return typeof value === "string" && Object.hasOwn(providerIds, value)
+}
+
 export function isAccountId(value: string): value is AccountId {
   const [provider, name, ...rest] = value.split(":")
   return (
-    Object.hasOwn(providerIds, provider) && /^(default|shared|profile-[a-f0-9]{12})$/.test(name ?? "") && !rest.length
+    isProvider(provider) &&
+    /^(default|shared|profile-[a-f0-9]{12})$/.test(name ?? "") && !rest.length
   )
 }
 

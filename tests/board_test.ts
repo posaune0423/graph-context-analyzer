@@ -16,7 +16,7 @@ import { viewSession } from "../src/board/model.ts"
 import { layout } from "../src/board/layout.ts"
 import { buildWorld, hitAt, moved, raise } from "../src/board/world.ts"
 import { type Card, ROW_H } from "../src/board/cards.ts"
-import { distance, type EdgeView, slice, visiblePart } from "../src/board/edges.ts"
+import { type Curve, distance, type EdgeView, slice, visiblePart } from "../src/board/edges.ts"
 import { makeGraph } from "./fixtures/synthetic-graph.ts"
 
 const T0 = Date.parse("2026-12-10T00:00:00.000Z")
@@ -56,7 +56,7 @@ const session = (id: string, turns: [Turn, ...Turn[]], extra: Partial<Session> =
   cwd: null,
   model: "claude-opus-4-7",
   startedAt: turns[0].startedAt,
-  endedAt: turns[turns.length - 1].endedAt,
+  endedAt: turns.at(-1)?.endedAt ?? turns[0].endedAt,
   parentId: null,
   nativeId: null,
   source: null,
@@ -143,10 +143,11 @@ describe("period cut", () => {
     )
     const whole = graph([s])
     const cut = byPeriod(whole, { from: at(25), to: at(600) })
-    const kept = cut.sessions[0]
+    const [kept] = cut.sessions
+    assert(kept, "The requested period must keep the session")
     expect(kept.turns.map((t) => t.index)).toEqual([3, 4])
     expect(kept.turnsBefore).toBe(3)
-    expect(kept.carriedIn).toBe([0, 1, 2].reduce((c, i) => carryAfter(c, 1000, s.turns[i]), 150))
+    expect(kept.carriedIn).toBe(s.turns.slice(0, 3).reduce((c, t) => carryAfter(c, 1000, t), 150))
     const before = viewSession(s).turns.slice(3)
     const after = viewSession(kept).turns
     expect(after.map((t) => t.segs)).toEqual(before.map((t) => t.segs))
@@ -162,7 +163,9 @@ describe("period cut", () => {
       const full = g.sessions.find((x) => x.id === s.id)
       assert(full, `Session ${s.id} must exist before the cut`)
       if (full.turns.length === s.turns.length) continue
-      const offset = full.turns.findIndex((t) => t.index === s.turns[0].index)
+      const [first] = s.turns
+      assert(first, "The shortened session must have a turn")
+      const offset = full.turns.findIndex((t) => t.index === first.index)
       const want = viewSession(full).turns.slice(offset, offset + s.turns.length)
       expect(viewSession(s).turns.map((t) => t.segs)).toEqual(want.map((t) => t.segs))
       checked++
@@ -212,7 +215,9 @@ describe("board geometry", () => {
   const c = world.cards.get("c")
   assert(p && c, "Both sessions must have cards")
   const rowCentre = (card: Card, i: number) => {
-    const anchor = card.anchors.get(card.view.turns[i].turn.index)
+    const view = card.view.turns[i]
+    assert(view, "The card must contain the turn")
+    const anchor = card.anchors.get(view.turn.index)
     assert(anchor !== undefined, `Card ${card.view.s.id} must have an anchor for row ${i}`)
     return card.y + anchor
   }
@@ -220,7 +225,9 @@ describe("board geometry", () => {
   test("a point on a turn row hits that row; the header hits the card", () => {
     const hit = hitAt(world, p.x + 100, rowCentre(p, 2), 6)
     assert(hit?.kind === "card" && hit.row !== null, "The point must hit a card row")
-    expect(p.rows[hit.row]).toEqual({ kind: "turn", pos: 2 })
+    const row = p.rows[hit.row]
+    assert(row?.kind === "turn")
+    expect(row.view.turn.index).toBe(2)
     expect(hitAt(world, p.x + 100, p.y + 10, 6)).toEqual({ kind: "card", card: p, row: null })
     expect(hitAt(world, p.x - 500, p.y - 500, 6)).toBeNull()
   })
@@ -272,9 +279,9 @@ describe("board geometry", () => {
 
 describe("long dashed edges", () => {
   // A curve far taller than the screen, crossing it once.
-  const q = [100, -50_000, 400, -50_000, -200, 50_000, 300, 50_000]
+  const q: Curve = [100, -50_000, 400, -50_000, -200, 50_000, 300, 50_000]
   const screen = { x0: 0, y0: 0, x1: 1440, y1: 900 }
-  const length = (c: number[], steps = 20_000) => {
+  const length = (c: Curve, steps = 20_000) => {
     let n = 0
     for (let i = 1; i <= steps; i++) {
       const p = point(c, (i - 1) / steps)
@@ -283,11 +290,13 @@ describe("long dashed edges", () => {
     }
     return n
   }
-  const point = (c: number[], t: number): [number, number] => {
+  const point = (c: Curve, t: number): [number, number] => {
     const u = 1 - t
-    const w = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t]
-    const coordinate = (i: number) => w[0] * c[i] + w[1] * c[2 + i] + w[2] * c[4 + i] + w[3] * c[6 + i]
-    return [coordinate(0), coordinate(1)]
+    const [w0, w1, w2, w3] = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t]
+    return [
+      w0 * c[0] + w1 * c[2] + w2 * c[4] + w3 * c[6],
+      w0 * c[1] + w1 * c[3] + w2 * c[5] + w3 * c[7],
+    ]
   }
 
   test("are cut to the part on screen, starting a whole number of dash periods along the curve", () => {
@@ -329,7 +338,7 @@ describe("long dashed edges", () => {
   })
 
   test("are picked anywhere along a long bend, within a unit of the drawn curve", () => {
-    const v = { p: [560, 100, 816, 100, 818, 20100, 562, 20100] }
+    const v = { p: [560, 100, 816, 100, 818, 20100, 562, 20100] } satisfies Pick<EdgeView, "p">
     for (const t of [1 / 48, 0.1, 0.5, 0.93]) expect(distance(v, ...point(v.p, t))).toBeLessThan(1)
   })
 })

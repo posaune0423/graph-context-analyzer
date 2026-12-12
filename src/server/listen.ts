@@ -4,7 +4,7 @@ export const HOSTNAME = "127.0.0.1"
 
 export async function listen(port: number, handle: (req: Request) => Promise<Response>): Promise<number> {
   if (typeof Deno !== "undefined") {
-    return Deno.serve({ hostname: HOSTNAME, port, onListen() {} }, handle).addr.port
+    return Deno.serve({ hostname: HOSTNAME, port, onListen(): void {} }, handle).addr.port
   }
   const { createAdaptorServer } = await import("@hono/node-server")
   const server = createAdaptorServer({ fetch: handle, overrideGlobalObjects: false })

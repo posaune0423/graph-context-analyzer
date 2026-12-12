@@ -66,19 +66,20 @@ function link(
 function createSession(id: string, observation: SessionObservation, from: string, to: string): Session | null {
   const { raw, role, account, avatar } = observation
   const { turns, before, carried } = inRange(raw, from, to)
-  if (!turns.length) return null
+  const [first] = turns
+  if (!first) return null
   return {
     id,
     provider: raw.provider,
     account,
     role,
-    title: raw.title ?? (cut(turns[0].prompt, 80) || raw.nativeId),
+    title: raw.title ?? (cut(first.prompt, 80) || raw.nativeId),
     subtitle: raw.subtitle,
     avatar: avatar ?? null,
     cwd: raw.cwd,
     model: raw.model,
-    startedAt: turns[0].startedAt,
-    endedAt: turns.reduce((latest, turn) => turn.endedAt > latest ? turn.endedAt : latest, turns[0].endedAt),
+    startedAt: first.startedAt,
+    endedAt: turns.reduce((latest, turn) => turn.endedAt > latest ? turn.endedAt : latest, first.endedAt),
     parentId: null,
     nativeId: raw.nativeId,
     source: raw.source,
@@ -89,13 +90,13 @@ function createSession(id: string, observation: SessionObservation, from: string
   }
 }
 
-type Collected = { session: Session; raw: RawSession; parent?: ParentLink }
+type Collected = { session: Session; raw: RawSession; parent: ParentLink | undefined }
 
 function childEdges(child: Session, parent: Collected, relation: ParentLink, to: string): Edge[] {
   const source = parent.session
   child.parentId = source.id
-  const first = child.turns[0].index
-  const last = child.turns.at(-1)!.index
+  const first = child.turns[0]?.index ?? null
+  const last = child.turns.at(-1)?.index ?? null
   if (relation.kind === "tool") {
     const spawn = parent.raw.spawns.find((s) => s.toolUseId === relation.toolUseId)
     const back = parent.raw.returns.find((r) => r.toolUseId === relation.toolUseId)
@@ -151,7 +152,7 @@ export function assembleGraph(period: Period, history: SessionHistory): Graph {
   const edges: Edge[] = []
   for (const { session, raw, parent } of records.values()) {
     for (const turn of session.turns) {
-      const handle = raw.turns[turn.index].fromHandle
+      const handle = raw.turns[turn.index]?.fromHandle
       if (handle) turn.from = resolve(history.resolveHandle(handle))
     }
     if (!parent) continue
@@ -160,8 +161,8 @@ export function assembleGraph(period: Period, history: SessionHistory): Graph {
     if (record) edges.push(...childEdges(session, record, parent, to))
   }
 
-  function endpoint(id: string | null, at: string) {
-    if (!id) return
+  function endpoint(id: string | null, at: string): Session | undefined {
+    if (!id) return undefined
     const existing = sessions.get(id)
     const mailbox = history.mailboxes.get(id)
     if (!mailbox) return existing

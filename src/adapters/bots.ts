@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs"
 import path from "node:path"
+import { record, textValue } from "./transcript.ts"
 import { canonicalPath } from "../lib/accounts.ts"
 
 type Bot = { dir: string; name: string; picture: string | null }
@@ -10,8 +11,12 @@ function bots(botsDir: string): Bot[] {
     const file = path.join(botsDir, d.name, "bot.json")
     if (!d.isDirectory() || !existsSync(file)) return []
     try {
-      const bot = JSON.parse(readFileSync(file, "utf8"))
-      return [{ dir: canonicalPath(path.join(botsDir, d.name)), name: bot.name ?? d.name, picture: bot.avatar ?? null }]
+      const bot = record(JSON.parse(readFileSync(file, "utf8")))
+      return [{
+        dir: canonicalPath(path.join(botsDir, d.name)),
+        name: textValue(bot["name"]) ?? d.name,
+        picture: textValue(bot["avatar"]) ?? null,
+      }]
     } catch {
       return []
     }
@@ -32,11 +37,16 @@ function pictureUrl(picture: string, assets: string | null): string | null {
   return null
 }
 
+type BotIdentity = { name: string; avatar: string | null }
+
 /** Resolve a tracked session's bot identity and embed each used mascot once. */
-export function botDirectory(botsDir: string, assets: string | null) {
+export function botDirectory(
+  botsDir: string,
+  assets: string | null,
+): { find: (dir: string | null) => BotIdentity | null; images: Record<string, string> } {
   const entries = bots(botsDir)
   const images: Record<string, string> = {}
-  function find(dir: string | null) {
+  function find(dir: string | null): BotIdentity | null {
     if (!dir) return null
     const cwd = canonicalPath(dir)
     const bot = entries.find((b) => cwd === b.dir || cwd.startsWith(b.dir + path.sep))
