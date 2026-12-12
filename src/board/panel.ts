@@ -18,9 +18,7 @@ import {
 } from "./model"
 
 export type Target =
-  | { kind: "session"; id: string }
-  | { kind: "turn"; id: string; index: number }
-  | { kind: "edge"; id: string }
+  { kind: "session"; id: string } | { kind: "turn"; id: string; index: number } | { kind: "edge"; id: string }
 
 /** What a stacked bar draws, kept per element so the tooltip can name the stretch under the pointer. */
 export type BarData = { segs: Seg[]; total: number; peak: number; measured: boolean }

@@ -1,6 +1,6 @@
 # Where the board's data comes from
 
-`scripts/collect.ts` reads these local stores read-only. Nothing is sent anywhere. The graph shape is `scripts/lib/contract.ts`.
+`gta` reads these local stores read-only. Nothing is sent anywhere. The graph shape is `src/lib/contract.ts`.
 
 ## Sessions
 
@@ -50,4 +50,4 @@ An edge's `fromTurn` is the sender's turn running at send time; `toTurn` is the 
 
 ## Provider marks
 
-`scripts/board/logos/` holds the marks the board shows instead of provider names. Claude, Codex (OpenAI), OpenCode and Copilot are the SVGs Orca draws in its agent picker; Orca loads Antigravity, Cursor and its own mark as favicons at runtime, so those three are 64px PNGs of the macOS app icons. `lib/render.ts` inlines them as data URLs.
+`src/board/logos/` holds the marks the board shows instead of provider names. Claude, Codex (OpenAI), OpenCode and Copilot are the SVGs Orca draws in its agent picker; Orca loads Antigravity, Cursor and its own mark as favicons at runtime, so those three are 64px PNGs of the macOS app icons. `lib/render.ts` inlines them as data URLs.

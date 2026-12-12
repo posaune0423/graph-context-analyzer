@@ -1,5 +1,5 @@
 import { Buffer } from "node:buffer"
-import { BlobStore, cut, item, LIMITS, part, toolResultPart } from "../../scripts/lib/parts.ts"
+import { BlobStore, cut, item, LIMITS, part, toolResultPart } from "../../src/lib/parts.ts"
 
 /** A stand-in bot picture: a plain circle, so the fixture carries no Orca artwork. */
 const DEMO_PICTURE = `data:image/svg+xml;base64,${Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="8" fill="#8fb8de"/></svg>').toString("base64")}`
@@ -81,7 +81,7 @@ const SKILLS = [
     "obsidian-markdown", "obsidian-bases", "json-canvas", "shadcn", "grilling", "evidence-work", "extract-taste",
     "init-agent", "browser-account-check", "genmedia-image-artist", "playwright-test", "you-might-not-need-an-effect",
     "discord-reader", "graph-context", "daily-report", "pr-ui-screenshot", "inspect-spec", "treg",
-];
+]
 // prettier-ignore
 const CLAUDE_TOOLS = [
     "Bash", "Read", "Edit", "Write", "Glob", "Grep", "Agent", "WebFetch", "WebSearch", "TodoWrite", "NotebookEdit",
@@ -89,13 +89,13 @@ const CLAUDE_TOOLS = [
     "ExitWorktree", "mcp__orca__send", "mcp__orca__wait", "mcp__orca__ask", "mcp__playwright__navigate",
     "mcp__playwright__snapshot", "mcp__playwright__click", "mcp__context7__resolve", "mcp__context7__docs",
     "mcp__figma__get_design_context",
-];
+]
 // prettier-ignore
 const CODEX_TOOLS = [
     "shell", "apply_patch", "update_plan", "view_image", "web_search", "spawn_agent", "send_input", "wait",
     "close_agent", "list_mcp_resources", "read_mcp_resource", "mcp__orca__send", "mcp__orca__wait",
     "mcp__playwright__navigate", "mcp__playwright__snapshot", "mcp__context7__docs",
-];
+]
 const MCP_SERVERS = { orca: 3600, playwright: 1600, context7: 1200, figma: 6000 }
 const REPOS = ["~/src/acme-web", "~/src/payments-api", "~/src/dotagents", "~/src/infra", "~/src/mobile-app"]
 const MODULES = ["auth", "billing", "search", "upload", "notifications", "router", "cache", "scheduler", "export"]
@@ -107,12 +107,12 @@ const FILES = [
     "test/billing.test.ts", "package.json", "README.md", "docs/architecture.md", "scripts/deploy.sh",
     "src/db/schema.sql", "src/db/migrate.ts", "src/upload/s3.ts", "src/search/indexer.ts", "src/search/query.ts",
     "src/notifications/email.ts", "AGENTS.md", "justfile", "eslint.config.ts", "src/export/csv.ts",
-];
+]
 // prettier-ignore
 const COMMANDS = [
     "bun test", "bun run lint", "git status --short", "git diff --stat", "gh pr view --json title,state",
     "gh run list --limit 5", "bunx tsc --noEmit", "rg -n 'TODO' src", "just check", "ls -la src",
-];
+]
 const PERSON_PROMPTS = [
   "Fix the flaky test in {file} and tell me why it flaked.",
   "Review the open PR for {feature} and leave comments on anything risky.",

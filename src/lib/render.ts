@@ -49,7 +49,7 @@ export async function renderBoard(
   return (
     html
       .replace(CSS_TAG, () => `<style>\n${read("board.css")}\n</style>`)
-      // data-live tells the board a server (scripts/serve.ts) can collect other periods for it.
+      // data-live tells the board a server (`gta serve`) can collect other periods for it.
       .replace(
         DATA_TAG,
         () => `<script type="application/json" id="graph-data"${live ? ' data-live="1"' : ""}>${json}</script>`,

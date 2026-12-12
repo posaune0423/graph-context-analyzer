@@ -1,18 +1,17 @@
-/* global Bun, fetch, TextDecoder, URL, process -- serve.ts is exercised over HTTP from bun test */
 import { Database } from "bun:sqlite"
 import { Buffer } from "node:buffer"
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { collect } from "../scripts/lib/graph.ts"
-import { parseClaude } from "../scripts/lib/claude.ts"
-import { parseTime, range } from "../scripts/lib/cli.ts"
-import { TurnBuilder } from "../scripts/lib/raw.ts"
-import { parseCodex } from "../scripts/lib/codex.ts"
-import { BlobStore } from "../scripts/lib/parts.ts"
-import { renderBoard } from "../scripts/lib/render.ts"
-import { byPeriod, byProvider } from "../scripts/board/filter.ts"
+import { collect } from "../src/lib/graph.ts"
+import { parseClaude } from "../src/lib/claude.ts"
+import { parseTime, range } from "../src/lib/cli.ts"
+import { TurnBuilder } from "../src/lib/raw.ts"
+import { parseCodex } from "../src/lib/codex.ts"
+import { BlobStore } from "../src/lib/parts.ts"
+import { renderBoard } from "../src/lib/render.ts"
+import { byPeriod, byProvider } from "../src/board/filter.ts"
 import { makeGraph } from "./fixtures/synthetic-graph.mjs"
 // One coordinator bot (Claude) dispatches a Codex worker, runs a Claude subagent and gets the worker's report;
 // an Antigravity chat lives only in Orca's journal; an older chat falls outside the range.
@@ -523,7 +522,7 @@ function writeOrca(dir, botDir) {
   o.close()
 }
 beforeAll(async () => {
-  root = mkdtempSync(path.join(os.tmpdir(), "graph-context-"))
+  root = mkdtempSync(path.join(os.tmpdir(), "gta-"))
   const botDir = path.join(root, "bots", "tech-lead")
   mkdirSync(botDir, { recursive: true })
   writeFileSync(path.join(botDir, "bot.json"), JSON.stringify({ id: "bot-1", name: "Tech Lead", avatar: "mascot:D1" }))
@@ -703,7 +702,7 @@ describe("renderBoard", () => {
     expect(html).not.toContain('src="board.js"')
     expect(html).not.toContain('href="board.css"')
     for (const logo of ["claude.svg", "codex.svg", "antigravity.png", "opencode.svg"]) {
-      const bytes = readFileSync(path.join(import.meta.dirname, "..", "scripts", "board", "logos", logo))
+      const bytes = readFileSync(path.join(import.meta.dirname, "..", "src", "board", "logos", logo))
       expect(html).toContain(bytes.toString("base64"))
     }
     expect(dataOf(html).sessions).toHaveLength(12)
@@ -761,14 +760,24 @@ describe("turn previews", () => {
   })
 })
 
-describe("serve.ts", () => {
+describe("gta serve", () => {
   let proc
   let base
 
   beforeAll(async () => {
-    const script = path.join(import.meta.dirname, "..", "scripts", "serve.ts")
+    const script = path.join(import.meta.dirname, "..", "src", "cli.ts")
     proc = Bun.spawn(
-      ["bun", script, "--port", "0", "--orca-dir", path.join(root, "orca"), "--claude-dir", path.join(root, "claude")]
+      [
+        "bun",
+        script,
+        "serve",
+        "--port",
+        "0",
+        "--orca-dir",
+        path.join(root, "orca"),
+        "--claude-dir",
+        path.join(root, "claude"),
+      ]
         .concat(["--codex-dir", path.join(root, "codex"), "--bots-dir", path.join(root, "bots")])
         .concat(["--orca-app", path.join(root, "no-orca-app")]),
       { stdout: "pipe", stderr: "inherit" },
@@ -777,7 +786,7 @@ describe("serve.ts", () => {
     let out = ""
     while (!/board\s+(\S+)/.test(out)) {
       const { value, done } = await reader.read()
-      if (done) throw new Error(`serve.ts exited: ${out}`)
+      if (done) throw new Error(`gta serve exited: ${out}`)
       out += new TextDecoder().decode(value)
     }
     base = /board\s+(\S+)/.exec(out)[1]
@@ -978,14 +987,15 @@ describe("review fixes", () => {
     expect(() => range({ to: "2026-12-11T12:00:00Z", last: "2500000000h" })).toThrow("--last")
   })
 
-  test("collect.ts writes the board and the graph owner-only, also over a wider existing file", () => {
+  test("gta build writes the board and the graph owner-only, also over a wider existing file", () => {
     const out = path.join(root, "board.html")
     const json = path.join(root, "graph.json")
     writeFileSync(out, "old")
     chmodSync(out, 0o644)
     const run = Bun.spawnSync([
       "bun",
-      path.join(import.meta.dirname, "..", "scripts", "collect.ts"),
+      path.join(import.meta.dirname, "..", "src", "cli.ts"),
+      "build",
       "--from",
       FROM.toISOString(),
       "--to",
@@ -1060,12 +1070,13 @@ describe("second review round", () => {
     expect(byId(ID.worker).base.find(p => p.kind === "skills")?.label).toBe("skills (2)")
   })
 
-  test("serve.ts collects the page's period again when a text is not in its cache", async () => {
-    const script = path.join(import.meta.dirname, "..", "scripts", "serve.ts")
+  test("gta serve collects the page's period again when a text is not in its cache", async () => {
+    const script = path.join(import.meta.dirname, "..", "src", "cli.ts")
     const proc = Bun.spawn(
       [
         "bun",
         script,
+        "serve",
         "--port",
         "0",
         "--orca-dir",

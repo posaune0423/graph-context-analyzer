@@ -44,7 +44,7 @@ function parseGraph(raw: Partial<Graph> | null): Graph {
 }
 
 const data = byId("graph-data")
-/** Served by scripts/serve.ts: a period change fetches graph.json and blob text loads per item. A static file holds both. */
+/** Served by `gta serve`: a period change fetches graph.json and blob text loads per item. A static file holds both. */
 const live = data.dataset.live === "1"
 
 const board = byId("board")

@@ -1,11 +1,11 @@
 // The board's data rules, through the functions the canvas draws from: no DOM needed.
 import { describe, expect, test } from "bun:test"
-import { carryAfter } from "../scripts/lib/contract.ts"
-import { byPeriod, keepTarget } from "../scripts/board/filter.ts"
-import { viewSession } from "../scripts/board/model.ts"
-import { buildWorld, hitAt, moved, raise } from "../scripts/board/world.ts"
-import { ROW_H } from "../scripts/board/cards.ts"
-import { distance, slice, visiblePart } from "../scripts/board/edges.ts"
+import { carryAfter } from "../src/lib/contract.ts"
+import { byPeriod, keepTarget } from "../src/board/filter.ts"
+import { viewSession } from "../src/board/model.ts"
+import { buildWorld, hitAt, moved, raise } from "../src/board/world.ts"
+import { ROW_H } from "../src/board/cards.ts"
+import { distance, slice, visiblePart } from "../src/board/edges.ts"
 import { makeGraph } from "./fixtures/synthetic-graph.mjs"
 
 const T0 = Date.parse("2026-12-10T00:00:00.000Z")
