@@ -118,7 +118,8 @@ Run `gta serve --help` or `gta build --help` for the full flag list.
 
 To view local Claude Code or Codex sessions on your phone, run `gta build --last 24h --out board.html` on your
 computer and transfer the file to your phone. Open it in a browser that runs JavaScript. Pinch to zoom around your
-fingers or slide two fingers together to pan, even over a card.
+fingers or slide two fingers together to pan, even over a card. On narrow screens, each card shows the first five
+turns. Expand the last row to see the rest, or tap a turn to read its context below the graph.
 
 Drag the background to pan and scroll or pinch to zoom. Press `F` to fit the board. Select a card, turn, or edge to
 inspect it and press `Esc` to close the panel.

@@ -654,7 +654,7 @@ function drawCards(ctx: CanvasRenderingContext2D, s: Scene, cards: Card[], vis: 
           const label = row.kind === "note"
             ? `${row.n} earlier turn${row.n === 1 ? "" : "s"} before the range`
             : c.expanded
-            ? "show first 30"
+            ? `show first ${c.previewTurns}`
             : `+${row.hidden} more`
           const f = row.kind === "note" ? F.italic : F.mono
           paint.add([text(11, ROW_H / 2, label, f, row.kind === "note" ? C.ink3 : C.focus, 0)], c.x, y, false)

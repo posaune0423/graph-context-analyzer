@@ -2,7 +2,8 @@
 // position follow from the data. Drawing (draw.ts) and hit testing read the same numbers; nothing is measured.
 import type { SessionView } from "./model.ts"
 
-export const ROWS_SHOWN = 30
+const ROWS_SHOWN = 30
+const COMPACT_ROWS_SHOWN = 5
 export const CARD_W = 560
 export const RADIUS = 6
 export const TOP = 2 // the accent border
@@ -32,25 +33,27 @@ export type Card = {
   x: number
   y: number
   h: number
+  readonly previewTurns: number
   expanded: boolean
   rows: Row[]
   anchors: Map<number, number> // Turn.index -> row centre, from the card's top
 }
 
-export function buildCard(view: SessionView): Card {
-  const card: Card = { view, x: 0, y: 0, h: 0, expanded: false, rows: [], anchors: new Map() }
+export function buildCard(view: SessionView, compact = false): Card {
+  const previewTurns = compact ? COMPACT_ROWS_SHOWN : ROWS_SHOWN
+  const card: Card = { view, previewTurns, x: 0, y: 0, h: 0, expanded: false, rows: [], anchors: new Map() }
   setExpanded(card, false)
   return card
 }
 
-/** List the first 30 turns, or all of them; the card's height and row anchors follow. */
+/** List the preview turns, or all of them; the card's height and row anchors follow. */
 export function setExpanded(card: Card, expanded: boolean) {
   const { turns, s } = card.view
   const rows: Row[] = []
   if (s.turnsBefore > 0) rows.push({ kind: "note", n: s.turnsBefore })
-  const shown = expanded ? turns.length : Math.min(ROWS_SHOWN, turns.length)
+  const shown = expanded ? turns.length : Math.min(card.previewTurns, turns.length)
   for (let pos = 0; pos < shown; pos++) rows.push({ kind: "turn", pos })
-  if (turns.length > ROWS_SHOWN) rows.push({ kind: "more", hidden: turns.length - ROWS_SHOWN })
+  if (turns.length > card.previewTurns) rows.push({ kind: "more", hidden: turns.length - card.previewTurns })
   card.expanded = expanded
   card.rows = rows
   card.h = ROWS_Y + rows.length * ROW_H + PAD + 1
