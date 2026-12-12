@@ -52,6 +52,62 @@ async function pan(page: Page): Promise<PanTiming> {
   })
 }
 
+/** Compare the panned overview with a fresh render at the same viewport, outside the timing samples. */
+async function checkOverviewPan(page: Page): Promise<void> {
+  await page.reload()
+  await page.locator('#canvas[data-level="far"]').waitFor()
+  const panBy = (deltaX: number) =>
+    page.evaluate(async (deltaX) => {
+      const board = document.getElementById("board")
+      if (!board) throw Error("Expected a board")
+      board.dispatchEvent(
+        new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaX }),
+      )
+      await new Promise(requestAnimationFrame)
+    }, deltaX)
+  const thumbnail = () =>
+    page.locator("#canvas").evaluate((canvas: HTMLCanvasElement) => {
+      const small = document.createElement("canvas")
+      small.width = Math.ceil(canvas.width / 8)
+      small.height = Math.ceil(canvas.height / 8)
+      const ctx = small.getContext("2d")
+      if (!ctx) throw Error("Expected a 2D canvas context")
+      ctx.imageSmoothingQuality = "high"
+      ctx.drawImage(canvas, 0, 0, small.width, small.height)
+      return Array.from(ctx.getImageData(0, 0, small.width, small.height).data)
+    })
+  const size = page.viewportSize()
+  ok(size, "Expected a fixed benchmark viewport")
+  const distance = size.width * 2
+  await panBy(32)
+  await panBy(distance)
+  const outside = await thumbnail()
+  await panBy(-distance)
+  const returned = await thumbnail()
+  const pixelsMatch = (a: number[], b: number[]): boolean =>
+    a.length === b.length && a.every((v, i) => {
+      const other = b[i]
+      return other !== undefined && Math.abs(v - other) <= 8
+    })
+  ok(!pixelsMatch(outside, returned), "Expected the graph to leave the viewport")
+  const resize = async (width: number): Promise<void> => {
+    await page.setViewportSize({ ...size, width })
+    await page.waitForFunction(
+      (w) => document.querySelector<HTMLCanvasElement>("#canvas")?.width === Math.round(w * devicePixelRatio),
+      width,
+    )
+  }
+  const checkFresh = async (expected: number[]): Promise<void> => {
+    await resize(size.width + 1)
+    await resize(size.width)
+    const fresh = await thumbnail()
+    ok(pixelsMatch(expected, fresh), "Panned overview differs from a fresh redraw")
+  }
+  await checkFresh(returned)
+  await panBy(distance)
+  await checkFresh(outside)
+}
+
 function hudCounts({ sessions, edges }: Graph): string {
   return `${sessions.length} session${sessions.length === 1 ? "" : "s"} \u00b7 ${edges.length} edges`
 }
@@ -127,6 +183,7 @@ async function benchmark(browser: Browser, sessions: number, repetitions: number
       const timing = await measure(page, `http://127.0.0.1:${server.addr.port}/`, account, allCounts, accountCounts)
       // deno-lint-ignore no-console -- Emit one result per run for benchmark consumers.
       console.log(JSON.stringify({ chromium: browser.version(), sessions, run, ...timing }))
+      if (run === 1 && sessions >= 1000) await checkOverviewPan(page)
     } finally {
       await page.close()
     }

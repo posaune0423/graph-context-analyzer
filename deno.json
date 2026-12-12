@@ -49,6 +49,7 @@
       ".github/**/*"
     ],
     "exclude": [
+      ".github/pull_request_template.md",
       "dist",
       "coverage"
     ],

@@ -18,7 +18,7 @@ try {
   equal(JSON.parse(await Deno.readTextFile(manifest)).name, config.name)
   const bin = path.join(scratch, "node_modules", ".bin", "gta")
   const alias = path.join(scratch, "node_modules", ".bin", "graph-context-analyzer")
-  equal(await run("node", [bin, "--version"], scratch), config.version)
+  equal(await run("npx", ["--offline", `${config.name}@${config.version}`, "--version"], scratch), config.version)
   equal(await run("node", [alias, "--version"], scratch), config.version)
 
   const root = path.join(scratch, "sources")
