@@ -1,10 +1,14 @@
 #!/usr/bin/env -S deno run -A
 /**
- * Run a local board of agent conversations, or export a self-contained HTML board.
- *
- * `deno run -A jsr:@posaune0423/gta --help` lists the available commands.
+ * Explore local agent conversations on an interactive board or export them to a
+ * self-contained HTML file.
  *
  * @module
+ *
+ * @example Show the available commands
+ * ```sh
+ * deno run -A jsr:@posaune0423/gta --help
+ * ```
  */
 import process from "node:process"
 import pkg from "../deno.json" with { type: "json" }
@@ -19,7 +23,13 @@ Usage:
 
 Run gta serve --help or gta build --help for options.`
 
-/** Run the CLI with the arguments that follow the executable name. */
+/**
+ * Run the CLI with the supplied arguments. An empty array starts the local
+ * board. An unknown command prints usage to standard error and exits with code 2.
+ *
+ * @param argv The command and options, without the runtime or script name.
+ * @returns A promise that resolves when the command finishes.
+ */
 export async function main(argv: string[]): Promise<void> {
   const [command, ...rest] = argv
   if (command === "build") await build(rest)
