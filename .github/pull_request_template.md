@@ -1,27 +1,27 @@
 ## Why
 
-<!-- 誰が何に困っていて、この変更で何を解決するかを書いてください。 -->
+<!-- Who has the problem, and what does this change solve? -->
 
 ## What changed
 
-<!-- 利用者や呼び出し元から見た変更と、どう実現したかを書いてください。 -->
+<!-- Describe what changes for users or callers and how it works. -->
 
 ## Scope
 
-<!-- 関連する Issue があればリンクしてください。変更範囲に補足があれば書いてください。 -->
+<!-- Link the related issue and explain the scope where needed. -->
 
 ## Blast Radius
 
-<!-- 影響を受ける操作や環境、性能への影響、変更の戻し方を書いてください。 -->
+<!-- Describe affected workflows or environments, any performance impact, and how to revert the change. -->
 
 ## Verification
 
-<!-- 実行したコマンド、結果、手動で確認した操作を書いてください。 -->
-<!-- 見た目や操作が変わる場合は、tests/fixtures/ の合成データを使い、変更前後の画像や動画を横並びで添付してください。対象外の場合は表を削除してください。 -->
-<!-- 実際の会話やログ、それらを使って作ったボード出力やスクリーンショットは添付しないでください。 -->
+<!-- List the commands you ran, their results, and what you checked by hand. -->
+<!-- For visual or interaction changes, attach before and after images or videos side by side. Use synthetic data from tests/fixtures/. Delete the table when it does not apply. -->
+<!-- Keep real conversations, logs, board output, and screenshots of real data out of the PR. -->
 
-| 変更前 | 変更後 |
-| ------ | ------ |
-|        |        |
+| Before | After |
+| ------ | ----- |
+|        |       |
 
-- [ ] `bun run check` が通った。
+- [ ] `bun run check` passed.
