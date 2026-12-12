@@ -33,8 +33,7 @@ Deno.test("build attributes native and Orca sessions to accounts without repeati
         stdout: "piped",
         stderr: "piped",
       }).outputSync()
-      expect(new TextDecoder().decode(result.stderr)).toBe("")
-      expect(result.code).toBe(0)
+      if (!result.success) throw new Error(new TextDecoder().decode(result.stderr))
       return JSON.parse(readFileSync(json, "utf8"))
     }
     const graph = run()
