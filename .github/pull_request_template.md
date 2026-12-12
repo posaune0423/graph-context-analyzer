@@ -24,4 +24,4 @@
 | ------ | ----- |
 |        |       |
 
-- [ ] `bun run check` passed.
+- [ ] The repository checks passed.
