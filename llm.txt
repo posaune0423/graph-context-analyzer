@@ -10,8 +10,8 @@ Use Deno 2.9 or later for JSR, or Node.js 24 or later for npm. These commands
 show the CLI help without reading transcripts. Remove `--help` to start the
 board.
 
+    npx @posaune0423/gta@latest --help
     deno run -A jsr:@posaune0423/gta --help
-    npx @posaune0423/gta --help
 
 For a global `gta` command, choose one installer:
 
