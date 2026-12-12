@@ -1,6 +1,8 @@
 import { equal, ok } from "node:assert/strict"
 import { parseArgs } from "node:util"
 import { chromium, type Page } from "npm:playwright-core@1.65.2"
+import { accountOf, byAccount } from "../src/lib/account-filter.ts"
+import type { AccountId, Graph } from "../src/lib/contract.ts"
 import { renderBoard } from "../src/lib/render.ts"
 import { boardLoadGraph } from "../tests/fixtures/board-load.ts"
 
@@ -40,7 +42,11 @@ async function pan(page: Page) {
   })
 }
 
-async function measure(page: Page, url: string, count: number) {
+function hudCounts({ sessions, edges }: Graph): string {
+  return `${sessions.length} session${sessions.length === 1 ? "" : "s"} · ${edges.length} edges`
+}
+
+async function measure(page: Page, url: string, account: AccountId, allCounts: string, accountCounts: string) {
   const errors: string[] = []
   page.on("pageerror", (e) => errors.push(e.message))
   equal((await page.goto(url))?.status(), 200)
@@ -48,8 +54,9 @@ async function measure(page: Page, url: string, count: number) {
   await page.locator("#canvas[data-level]").waitFor()
   const firstDrawMs = await page.evaluate(() => Number(document.body.dataset.ready))
   ok(firstDrawMs > 0)
-  const counts = page.locator("#hud").getByText(`${count} sessions · ${count * 0.75} edges`, { exact: true })
-  await counts.waitFor()
+  const hud = page.locator("#hud")
+  const counts = hud.getByText(allCounts, { exact: true })
+  ok(await counts.isVisible(), `Expected initial HUD to show ${allCounts}`)
   const fit = await pan(page)
   await page.locator("#zoom-pct").click()
   await page.waitForFunction(() => document.querySelector("#zoom-pct")?.textContent === "100%")
@@ -61,15 +68,15 @@ async function measure(page: Page, url: string, count: number) {
   await page.locator(".account-button").click()
   const chips = page.locator("button[data-account]")
   equal(await chips.count(), 8)
-  await chips.first().click({ modifiers: ["Alt"] })
-  await page.locator("#hud").getByText(`${Math.ceil(count / 8)} sessions · 0 edges`, { exact: true }).waitFor()
+  await page.locator(`button[data-account="${account}"]`).click({ modifiers: ["Alt"] })
+  ok(await hud.getByText(accountCounts, { exact: true }).isVisible(), `Expected ${account} to show ${accountCounts}`)
   const resetMs = await page.locator(".account-reset").evaluate(async (button) => {
     if (!(button instanceof HTMLButtonElement) || button.disabled) throw Error("Expected enabled account reset")
     const start = performance.now()
     button.click()
     return await new Promise<number>((r) => requestAnimationFrame(() => r(performance.now() - start)))
   })
-  await counts.waitFor()
+  ok(await counts.isVisible(), `Expected restored HUD to show ${allCounts}`)
   equal(errors.length, 0, errors.join("\n"))
   return { firstDrawMs, fit, zoom100, resetMs }
 }
@@ -86,7 +93,11 @@ ok(sizes.every((s) => [100, 1000, 5000, 20000].includes(s)), "Supported sizes: 1
 const browser = await chromium.launch()
 try {
   for (const sessions of sizes) {
-    const html = new TextEncoder().encode(await renderBoard(boardLoadGraph(sessions), { live: true }))
+    const graph = boardLoadGraph(sessions)
+    const account = accountOf(graph.sessions[0]).id
+    const allCounts = hudCounts(graph)
+    const accountCounts = hudCounts(byAccount(graph, new Set([account])))
+    const html = new TextEncoder().encode(await renderBoard(graph, { live: true }))
     const server = Deno.serve(
       { hostname: "127.0.0.1", port: 0, onListen() {} },
       (req) =>
@@ -103,7 +114,7 @@ try {
               chromium: browser.version(),
               sessions,
               run,
-              ...await measure(page, `http://127.0.0.1:${server.addr.port}/`, sessions),
+              ...await measure(page, `http://127.0.0.1:${server.addr.port}/`, account, allCounts, accountCounts),
             }),
           )
         } finally {
