@@ -1,8 +1,9 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import path from "node:path"
-import type { NativeHistory, NativeTranscript } from "../application/history.ts"
+import type { ChildTranscript, NativeHistory, NativeTranscript, RawSession } from "../application/history.ts"
 import { type accountLabels, canonicalPath } from "../lib/accounts.ts"
-import { parseClaude, type SubagentMeta } from "./claude.ts"
+import { parseClaude } from "./claude.ts"
+import { record, textValue } from "./transcript.ts"
 import { parseCodex, ROLLOUT_ID } from "./codex.ts"
 import type { BlobStore } from "../lib/parts.ts"
 
@@ -34,7 +35,7 @@ function list(dir: string, warnings: string[], recursive = false): string[] {
   }
 }
 
-function read(file: string, parse: typeof parseClaude, store: BlobStore, warnings: string[]) {
+function read(file: string, parse: typeof parseClaude, store: BlobStore, warnings: string[]): RawSession | null {
   try {
     return parse(file, readFileSync(file, "utf8"), store)
   } catch (err) {
@@ -82,19 +83,22 @@ function transcripts(
       candidates.set(id, files)
     }
   }
-  return new Map([...candidates].map(([id, files]) => {
+  const found = new Map<string, NativeTranscript & { file: string }>()
+  for (const [id, files] of candidates) {
     const homes = recordedHomes.get(`${provider}:${id}`) ?? new Set(files.flatMap((f) => [...f.homes]))
     const home = homes.size === 1 ? homes.values().next().value ?? null : null
     const matching = home ? files.filter((f) => f.homes.has(home)) : []
     const [first, ...rest] = matching.length ? matching : files
+    if (!first) continue
     const { file } = rest.reduce((latest, f) => mtime(f.file) >= mtime(latest.file) ? f : latest, first)
-    return [id, {
+    found.set(id, {
       file,
       account: accountFor(provider, home, homes.size > 1),
       modifiedSince: (since: number) => mtime(file) >= since,
       read: () => read(file, parse, store, warnings),
-    }]
-  }))
+    })
+  }
+  return found
 }
 
 export function claudeHistory(options: HistoryOptions): NativeHistory {
@@ -103,7 +107,7 @@ export function claudeHistory(options: HistoryOptions): NativeHistory {
   return {
     provider: "claude",
     transcripts: files,
-    *children() {
+    *children(): Iterable<ChildTranscript> {
       // A child can run inside the range even when its parent has no turn there.
       for (const [parentNativeId, parent] of files) {
         const dir = path.join(parent.file.slice(0, -".jsonl".length), "subagents")
@@ -114,18 +118,20 @@ export function claudeHistory(options: HistoryOptions): NativeHistory {
           if (mtime(file) < since) continue
           const raw = read(file, parseClaude, store, warnings)
           if (!raw) continue
-          let meta: SubagentMeta = {}
+          let meta: Record<string, unknown> = {}
           try {
-            meta = JSON.parse(readFileSync(file.replace(/\.jsonl$/, ".meta.json"), "utf8"))
+            meta = record(JSON.parse(readFileSync(file.replace(/\.jsonl$/, ".meta.json"), "utf8")))
           } catch {
             /* older Claude Code wrote no meta file */
           }
-          raw.title = meta.description ?? raw.title
-          raw.subtitle = meta.agentType ?? null
+          const description = textValue(meta["description"])
+          const toolUseId = textValue(meta["toolUseId"])
+          raw.title = description ?? raw.title
+          raw.subtitle = textValue(meta["agentType"]) ?? null
           yield {
             parentNativeId,
-            toolUseId: meta.toolUseId,
-            description: meta.description,
+            ...(toolUseId === undefined ? {} : { toolUseId }),
+            ...(description === undefined ? {} : { description }),
             account: parent.account,
             raw,
           }

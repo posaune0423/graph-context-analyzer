@@ -2,7 +2,7 @@
 // scale can show. Everything is drawn in batches by color or font, so the cost follows what is on screen.
 import type { Session } from "../lib/contract.ts"
 import { BAR, type Card, CARD_W, HEAD_H, type Level, RADIUS, ROW_H, ROWS_Y, TOP } from "./cards.ts"
-import { crosses, type EdgeView, visiblePart } from "./edges.ts"
+import { crosses, type Curve, type EdgeView, visiblePart } from "./edges.ts"
 import { type Box, overlaps } from "./grid.ts"
 import { logoSrc } from "./logos.ts"
 import { fmtClock, fmtEst, fmtSpan, fmtTokens, GROUPS, modelFamily, type TurnView } from "./model.ts"
@@ -105,7 +105,7 @@ function fit(f: Font, text: string, max: number): [string, number] {
   if (w <= max && s === text) return [s, w]
   // The longest prefix that fits with its ellipsis: binary search over code points, so no emoji is split.
   const chars = Array.from(s)
-  const cut = (n: number) => `${chars.slice(0, n).join("").trimEnd()}…`
+  const cut = (n: number) => `${chars.slice(0, n).join("").trimEnd()}\u2026`
   let lo = 0
   let hi = chars.length
   while (lo < hi) {
@@ -348,11 +348,11 @@ class Painter {
     ctx.letterSpacing = "0px"
   }
 
-  add(list: Item[], ox: number, oy: number, greek: boolean) {
+  add(list: Item[], ox: number, oy: number, greek: boolean): void {
     this.queue.push([list, ox, oy, greek])
   }
 
-  flush() {
+  flush(): void {
     const { ctx, px, k } = this
     const fills = new Fills()
     const rings = new Map<string, Path2D>()
@@ -416,7 +416,7 @@ class Fills {
     if (!p) this.map.set(color, p = new Path2D())
     return p
   }
-  fill(ctx: CanvasRenderingContext2D) {
+  fill(ctx: CanvasRenderingContext2D): void {
     for (const [color, p] of this.map) {
       ctx.fillStyle = color
       ctx.fill(p)
@@ -427,7 +427,7 @@ class Fills {
 const tiles = new Map<number, CanvasPattern | null>()
 
 /** The dotted background: a dot every 24 units, spaced again by 4x whenever dots come closer than 12px. */
-function dots(ctx: CanvasRenderingContext2D, s: Scene) {
+function dots(ctx: CanvasRenderingContext2D, s: Scene): void {
   const { view, dpr } = s
   let step = 24 * view.k
   while (step < 12) step *= 4
@@ -453,7 +453,7 @@ function dots(ctx: CanvasRenderingContext2D, s: Scene) {
   ctx.fillRect(0, 0, s.w * dpr, s.h * dpr)
 }
 
-function drawEdges(ctx: CanvasRenderingContext2D, s: Scene, vis: Box, level: Level) {
+function drawEdges(ctx: CanvasRenderingContext2D, s: Scene, vis: Box, level: Level): void {
   const { view, lit, dpr } = s
   const { k } = view
   const X = (x: number) => view.x + x * k
@@ -477,7 +477,7 @@ function drawEdges(ctx: CanvasRenderingContext2D, s: Scene, vis: Box, level: Lev
     const key = `${v.style.color}${v.style.dash.join()}|${dim}|${bold}`
     let g = groups.get(key)
     if (!g) groups.set(key, g = { v, dim, bold, line: new Path2D(), head: new Path2D() })
-    let q: number[] | null = [X(p[0]), Y(p[1]), X(p[2]), Y(p[3]), X(p[4]), Y(p[5]), X(p[6]), Y(p[7])]
+    let q: Curve | null = [X(p[0]), Y(p[1]), X(p[2]), Y(p[3]), X(p[4]), Y(p[5]), X(p[6]), Y(p[7])]
     // A dashed curve much longer than the screen is cut to what shows: dashing costs along its whole length.
     const period = v.style.dash.reduce((a, b) => a + b, 0)
     if (period && (v.box.x1 - v.box.x0 + v.box.y1 - v.box.y0) * k > 2 * (s.w + s.h)) {
@@ -523,7 +523,14 @@ function drawEdges(ctx: CanvasRenderingContext2D, s: Scene, vis: Box, level: Lev
 }
 
 /** Cards in one layer: bodies, row highlights, bars, then text; dimmed ones get a veil. */
-function drawCards(ctx: CanvasRenderingContext2D, s: Scene, cards: Card[], vis: Box, level: Level, paint: Painter) {
+function drawCards(
+  ctx: CanvasRenderingContext2D,
+  s: Scene,
+  cards: Card[],
+  vis: Box,
+  level: Level,
+  paint: Painter,
+): void {
   const { px } = paint
   const { world } = s
   // Corners under ~1.5 device px do not show, and curved paths cost far more to fill than rectangles.
@@ -607,12 +614,12 @@ function drawCards(ctx: CanvasRenderingContext2D, s: Scene, cards: Card[], vis: 
     const top = c.y + ROWS_Y
     const i0 = Math.max(0, Math.floor((vis.y0 - top) / ROW_H))
     const i1 = Math.min(c.rows.length - 1, Math.floor((vis.y1 - top) / ROW_H))
-    const { turns, maxTotal } = c.view
+    const { maxTotal } = c.view
     for (let i = i0 - (i0 % band); i <= i1; i += band) {
       let t: TurnView | null = null
       for (let j = i; j < i + band && j < c.rows.length; j++) {
         const row = c.rows[j]
-        if (row.kind === "turn" && (!t || turns[row.pos].total > t.total)) t = turns[row.pos]
+        if (row?.kind === "turn" && (!t || row.view.total > t.total)) t = row.view
       }
       if (!t) continue
       const y = top + i * ROW_H + g.y
@@ -621,8 +628,7 @@ function drawCards(ctx: CanvasRenderingContext2D, s: Scene, cards: Card[], vis: 
       if (level !== "far") tracks.roundRect(x0, y, g.w, h, r)
       const fw = (t.total / maxTotal) * g.w
       let acc = 0
-      for (let n = 0; n < t.segs.length; n++) {
-        const seg = t.segs[n]
+      for (const [n, seg] of t.segs.entries()) {
         const a = (acc / t.total) * fw
         acc += seg.tokens
         const w = (acc / t.total) * fw - a - gap
@@ -659,9 +665,10 @@ function drawCards(ctx: CanvasRenderingContext2D, s: Scene, cards: Card[], vis: 
       const i1 = Math.min(c.rows.length - 1, Math.floor((vis.y1 - top) / ROW_H))
       for (let i = i0; i <= i1; i++) {
         const row = c.rows[i]
+        if (!row) continue
         const y = top + i * ROW_H
         if (row.kind === "turn") {
-          const t = c.view.turns[row.pos]
+          const t = row.view
           let list = cache.get(t)
           if (!list) cache.set(t, list = rowItems(t, level, sessions, images))
           paint.add(list, c.x, y, false)
@@ -688,7 +695,7 @@ function drawCards(ctx: CanvasRenderingContext2D, s: Scene, cards: Card[], vis: 
 }
 
 /** Draw the frame at the chosen level of detail. */
-export function draw(ctx: CanvasRenderingContext2D, s: Scene, level: Level) {
+export function draw(ctx: CanvasRenderingContext2D, s: Scene, level: Level): void {
   onImage = s.onImage
   const { view, dpr, world } = s
   const { k } = view

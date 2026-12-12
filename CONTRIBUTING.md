@@ -15,11 +15,21 @@ deno task check
 ```
 
 Pass any gta command and flags after `deno task gta`. The `check` task runs formatting checks, lint, type checks, and
-tests. Run `deno task test` to run the tests on their own. TypeScript tests in `tests/` cover the collectors, account
-handling, and the board. Use only synthetic data in `tests/fixtures/`.
+tests. The pre-commit hook and CI both use the formatter and lint scopes in `deno.json`. The formatter skips generated
+npm and coverage output in `dist/` and `coverage/`. Run `deno task test` to run the tests on their own. TypeScript tests
+in `tests/` cover the collectors, account handling, and the board. Use only synthetic data in `tests/fixtures/`.
 
 Never attach real transcripts, board exports, or screenshots of real data to an issue or pull request. Use the synthetic
 fixtures to reproduce bugs and capture screenshots.
+
+## Measure test coverage
+
+Run `deno task test:coverage` to collect fresh coverage for the source modules loaded by the test suite. The task
+prints a summary and writes `coverage/lcov.info` and `coverage/html/index.html`. The `coverage/` directory is ignored
+by Git.
+
+CI enforces an 86% line coverage floor, includes the table in the job summary, and uploads the LCOV report as the
+`lcov` artifact.
 
 ## Benchmark the board
 

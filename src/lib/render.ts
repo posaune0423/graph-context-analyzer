@@ -22,7 +22,7 @@ async function readAsset(url: URL): Promise<Buffer> {
 /** Use the same asset URLs in a checkout, an npm install, and a versioned JSR package. */
 const boardAssets: Plugin = {
   name: "board-assets",
-  setup(build) {
+  setup(build): void {
     build.onResolve({ filter: /^(file|https?):\/\// }, ({ path }) => ({ path, namespace: "board" }))
     build.onResolve({ filter: /^\./, namespace: "board" }, ({ path, importer }) => ({
       path: new URL(path, importer).href,
@@ -60,7 +60,9 @@ export async function renderBoard(
     minifyWhitespace: true,
     plugins: [boardAssets],
   })
-  const js = result.outputFiles[0].text.replaceAll("</script", "<\\/script")
+  const [bundle] = result.outputFiles
+  if (!bundle) throw new Error("esbuild produced no board bundle")
+  const js = bundle.text.replaceAll("</script", "<\\/script")
 
   // "<" escaped as < keeps transcript text from closing the script element.
   const json = JSON.stringify(graph).replaceAll("<", "\\u003c")

@@ -6,12 +6,12 @@ import type { Account } from "../../src/lib/contract.ts"
 export const accountRange = ["--from", "2026-12-11T10:00:00Z", "--to", "2026-12-11T12:00:00Z"]
 const at = "2026-12-11T10:05:00Z"
 
-function jsonl(file: string, entries: readonly unknown[]) {
+function jsonl(file: string, entries: readonly unknown[]): void {
   mkdirSync(path.dirname(file), { recursive: true })
   writeFileSync(file, entries.map((e) => JSON.stringify(e)).join("\n") + "\n")
 }
 
-export function accountHomes(home: string) {
+export function accountHomes(home: string): { orca: string; alternate: string; config: string } {
   const orca = path.join(home, "orca")
   const projects = path.join(home, ".claude", "projects")
   const profile = path.join(orca, "claude-profiles", "profile@example.invalid", "home")

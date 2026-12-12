@@ -41,8 +41,15 @@ export function sprite(src: string, round: boolean, onReady: () => void): Sprite
 }
 
 /** Draw at (x, y) with side size in the current transform; px is that side in device pixels. */
-export function drawSprite(ctx: CanvasRenderingContext2D, sp: Sprite, x: number, y: number, size: number, px: number) {
+export function drawSprite(
+  ctx: CanvasRenderingContext2D,
+  sp: Sprite,
+  x: number,
+  y: number,
+  size: number,
+  px: number,
+): void {
   if (!sp.mips) return
-  const mip = sp.mips.find((m) => m.width >= px) ?? sp.mips[sp.mips.length - 1]
-  ctx.drawImage(mip, x, y, size, size)
+  const mip = sp.mips.find((m) => m.width >= px) ?? sp.mips.at(-1)
+  if (mip) ctx.drawImage(mip, x, y, size, size)
 }

@@ -28,6 +28,9 @@ export function boardLoadGraph(count: number): Graph {
         after: 8400 + j * 100,
       },
     }))
+    const [first] = turns
+    const last = turns.at(-1)
+    if (!first || !last) throw new Error("Expected turns in the benchmark session")
     return {
       id: "s" + i,
       provider: "codex",
@@ -38,8 +41,8 @@ export function boardLoadGraph(count: number): Graph {
       cwd: null,
       model: "gpt-5",
       role: i % 4 ? "subagent" : "chat",
-      startedAt: turns[0].startedAt,
-      endedAt: turns[turns.length - 1].endedAt,
+      startedAt: first.startedAt,
+      endedAt: last.endedAt,
       parentId: i % 4 ? "s" + (i - i % 4) : null,
       nativeId: null,
       source: null,
@@ -49,7 +52,9 @@ export function boardLoadGraph(count: number): Graph {
       turns,
     }
   })
-  const to = sessions[sessions.length - 1].endedAt
+  const last = sessions.at(-1)
+  if (!last) throw new Error("Expected at least one benchmark session")
+  const to = last.endedAt
   return {
     version: 1,
     generatedAt: to,

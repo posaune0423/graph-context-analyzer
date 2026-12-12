@@ -7,26 +7,29 @@ type Style = { color: string; dash: number[]; round?: true }
 
 export const EDGE_STYLE: Record<string, Style> = {
   dispatch: { color: "#257de0", dash: [] },
-  worker_done: { color: "#008a17", dash: [] },
+  "worker_done": { color: "#008a17", dash: [] },
   question: { color: "#d99400", dash: [2, 3] },
   // Round dots 8px apart: status is about half of all edges, so it stays the lightest mark.
   status: { color: "#8c8c8c", dash: [0, 8], round: true },
   handoff: { color: "#e05a92", dash: [] },
   escalation: { color: "#d93b3c", dash: [] },
-  merge_ready: { color: "#00a383", dash: [] },
-  decision_gate: { color: "#e5641f", dash: [6, 2, 1, 2] },
+  "merge_ready": { color: "#00a383", dash: [] },
+  "decision_gate": { color: "#e5641f", dash: [6, 2, 1, 2] },
   subagent: { color: "#7c5ce0", dash: [5, 4] },
-  subagent_done: { color: "#7c5ce0", dash: [5, 4] }, // same link, the result travelling back
+  "subagent_done": { color: "#7c5ce0", dash: [5, 4] }, // same link, the result travelling back
 }
 const DEFAULT_STYLE: Style = { color: "#9a9a9a", dash: [3, 3] }
-export const edgeStyle = (kind: string) => EDGE_STYLE[kind] ?? DEFAULT_STYLE
+export const edgeStyle = (kind: string): Style => EDGE_STYLE[kind] ?? DEFAULT_STYLE
 
 /**
  * An edge and its curve in world units: start, two control points, end, and the box that holds them. lane
  * shifts both ends within their rows, so edges joining the same two rows (a subagent and its return, repeated
  * status mail) run side by side instead of on top of each other.
  */
-export type EdgeView = { e: Edge; a: Card; b: Card; style: Style; lane: number; p: number[]; box: Box }
+export type Curve = [number, number, number, number, number, number, number, number]
+type Point = [number, number]
+
+export type EdgeView = { e: Edge; a: Card; b: Card; style: Style; lane: number; p: Curve; box: Box }
 
 const LANES = 12 // units of a row's 18 that side-by-side edges spread over
 
@@ -37,7 +40,15 @@ export function buildEdges(edges: Edge[], cards: Map<string, Card>): EdgeView[] 
     const a = cards.get(e.from)
     const b = cards.get(e.to)
     if (!a || !b) continue
-    const v = { e, a, b, style: edgeStyle(e.kind), lane: 0, p: [], box: { x0: 0, y0: 0, x1: 0, y1: 0 } }
+    const v: EdgeView = {
+      e,
+      a,
+      b,
+      style: edgeStyle(e.kind),
+      lane: 0,
+      p: [0, 0, 0, 0, 0, 0, 0, 0],
+      box: { x0: 0, y0: 0, x1: 0, y1: 0 },
+    }
     // Either direction counts: the pair of rows, in a fixed order.
     const key = [`${e.from}#${e.fromTurn}`, `${e.to}#${e.toTurn}`].sort().join(" ")
     const list = pairs.get(key)
@@ -55,11 +66,11 @@ export function buildEdges(edges: Edge[], cards: Map<string, Card>): EdgeView[] 
 
 const rowY = (c: Card, turn: number | null) => c.y + ((turn === null ? undefined : c.anchors.get(turn)) ?? HEAD_Y)
 
-export function route(v: EdgeView) {
+export function route(v: EdgeView): void {
   const { a, b, e } = v
   const y1 = rowY(a, e.fromTurn) + v.lane
   const y2 = rowY(b, e.toTurn) + v.lane
-  let p: number[]
+  let p: Curve
   if (Math.abs(a.x - b.x) < CARD_W / 2) {
     // Same column: leave and re-enter on the right, bulging out by the vertical distance.
     const x1 = a.x + CARD_W
@@ -89,11 +100,11 @@ export function route(v: EdgeView) {
 
 /**
  * Points along the curve as x, y pairs, enough that the polyline stays within half a world unit of the
- * curve (|B''| bound: chord error ≤ max|B''| / (8 n²)), so picking with any tolerance ≥ 1 hits what is drawn.
+ * curve (|B''| bound: chord error \u2264 max|B''| / (8 n\u00b2)), so picking with any tolerance \u2265 1 hits what is drawn.
  */
-const sampled = new WeakMap<number[], number[]>() // per control-point array; a moved edge gets a new one
+const sampled = new WeakMap<Curve, number[]>() // per control-point array; a moved edge gets a new one
 
-export function samples(p: number[]): number[] {
+function samples(p: Curve): number[] {
   const known = sampled.get(p)
   if (known) return known
   const d2 = Math.max(
@@ -117,7 +128,11 @@ export function distance(v: Pick<EdgeView, "p">, x: number, y: number): number {
   const s = samples(v.p)
   let best = Infinity
   for (let i = 0; i + 3 < s.length; i += 2) {
-    const [ax, ay, bx, by] = [s[i], s[i + 1], s[i + 2], s[i + 3]]
+    const ax = s[i]
+    const ay = s[i + 1]
+    const bx = s[i + 2]
+    const by = s[i + 3]
+    if (ax === undefined || ay === undefined || bx === undefined || by === undefined) break
     const dx = bx - ax
     const dy = by - ay
     const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)))
@@ -130,7 +145,11 @@ export function distance(v: Pick<EdgeView, "p">, x: number, y: number): number {
 export function crosses(v: EdgeView, b: Box): boolean {
   const s = samples(v.p)
   for (let i = 0; i + 3 < s.length; i += 2) {
-    const [ax, ay, bx, by] = [s[i], s[i + 1], s[i + 2], s[i + 3]]
+    const ax = s[i]
+    const ay = s[i + 1]
+    const bx = s[i + 2]
+    const by = s[i + 3]
+    if (ax === undefined || ay === undefined || bx === undefined || by === undefined) break
     if (Math.max(ax, bx) >= b.x0 && Math.min(ax, bx) <= b.x1 && Math.max(ay, by) >= b.y0 && Math.min(ay, by) <= b.y1) {
       return true
     }
@@ -138,18 +157,18 @@ export function crosses(v: EdgeView, b: Box): boolean {
   return false
 }
 
-const at = (q: number[], t: number): [number, number] => {
+const at = (q: Curve, t: number): Point => {
   const u = 1 - t
   const [w0, w1, w2, w3] = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t]
   return [w0 * q[0] + w1 * q[2] + w2 * q[4] + w3 * q[6], w0 * q[1] + w1 * q[3] + w2 * q[5] + w3 * q[7]]
 }
 
 /** The stretch of the curve q between t0 and t1, as a curve of its own (de Casteljau). */
-export function slice(q: number[], t0: number, t1: number): number[] {
-  const lerp = (a: number[], b: number[], t: number) => a.map((x, i) => x + (b[i] - x) * t)
-  const pts = (c: number[]) => [c.slice(0, 2), c.slice(2, 4), c.slice(4, 6), c.slice(6, 8)]
+export function slice(q: Curve, t0: number, t1: number): Curve {
+  const lerp = ([ax, ay]: Point, [bx, by]: Point, t: number): Point => [ax + (bx - ax) * t, ay + (by - ay) * t]
+  const pts = (c: Curve): [Point, Point, Point, Point] => [[c[0], c[1]], [c[2], c[3]], [c[4], c[5]], [c[6], c[7]]]
   // Keep [t0, 1], then [0, (t1 - t0) / (1 - t0)] of that.
-  const right = (c: number[], t: number) => {
+  const right = (c: Curve, t: number): Curve => {
     const [a, b, cc, d] = pts(c)
     const ab = lerp(a, b, t)
     const bc = lerp(b, cc, t)
@@ -158,7 +177,7 @@ export function slice(q: number[], t0: number, t1: number): number[] {
     const bcd = lerp(bc, cd, t)
     return [...lerp(abc, bcd, t), ...bcd, ...cd, ...d]
   }
-  const left = (c: number[], t: number) => {
+  const left = (c: Curve, t: number): Curve => {
     const [a, b, cc, d] = pts(c)
     const ab = lerp(a, b, t)
     const bc = lerp(b, cc, t)
@@ -176,7 +195,7 @@ export function slice(q: number[], t0: number, t1: number): number[] {
  * curve's start so the pattern keeps its place as the view moves; null when none of it is inside. Dashing
  * costs time along the whole length, on screen or not.
  */
-export function visiblePart(q: number[], b: Box, period: number): number[] | null {
+export function visiblePart(q: Curve, b: Box, period: number): Curve | null {
   const n = Math.min(
     1024,
     Math.max(
@@ -192,11 +211,15 @@ export function visiblePart(q: number[], b: Box, period: number): number[] | nul
   )
   const len = [0]
   let [px, py] = at(q, 0)
+  let length = 0
   let first = -1
   let last = -1
   for (let i = 0; i <= n; i++) {
     const [x, y] = at(q, i / n)
-    if (i) len.push(len[i - 1] + Math.hypot(x - px, y - py))
+    if (i) {
+      length += Math.hypot(x - px, y - py)
+      len.push(length)
+    }
     ;[px, py] = [x, y]
     if (x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1) {
       if (first < 0) first = i
@@ -207,10 +230,11 @@ export function visiblePart(q: number[], b: Box, period: number): number[] | nul
   const i0 = Math.max(0, first - 1)
   const i1 = Math.min(n, last + 1)
   // Back up to a whole period, then find its t between the samples around it.
-  const start = Math.floor(len[i0] / period) * period
+  const start = Math.floor((len[i0] ?? 0) / period) * period
   let j = i0
-  while (j > 0 && len[j] > start) j--
-  const span = len[j + 1] - len[j]
-  const t0 = (j + (span > 0 ? (start - len[j]) / span : 0)) / n
+  let offset = len[j] ?? 0
+  while (j > 0 && offset > start) offset = len[--j] ?? 0
+  const span = (len[j + 1] ?? offset) - offset
+  const t0 = (j + (span > 0 ? (start - offset) / span : 0)) / n
   return slice(q, Math.max(0, t0), i1 / n)
 }

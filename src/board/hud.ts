@@ -27,7 +27,12 @@ export type HudActions = {
   resetAccounts: () => void
 }
 
-export function createHud(hud: HTMLElement, cal: HTMLElement, accountMenu: HTMLElement, actions: HudActions) {
+export function createHud(
+  hud: HTMLElement,
+  cal: HTMLElement,
+  accountMenu: HTMLElement,
+  actions: HudActions,
+): { render: (next: HudProps) => void; closeOverlay: (restoreFocus?: boolean) => boolean } {
   let props: HudProps | null = null
 
   function closeCalendar(): boolean {
@@ -37,11 +42,11 @@ export function createHud(hud: HTMLElement, cal: HTMLElement, accountMenu: HTMLE
     hud.querySelector(".range-button")?.setAttribute("aria-expanded", "false")
     return true
   }
-  function outside(e: PointerEvent) {
+  function outside(e: PointerEvent): void {
     const t = e.target as Element
     if (!cal.contains(t) && !t.closest(".range-button")) closeCalendar()
   }
-  function openCalendar(anchor: HTMLElement) {
+  function openCalendar(anchor: HTMLElement): void {
     if (!props) return
     closeAccounts()
     const { period, limits } = props
@@ -73,7 +78,7 @@ export function createHud(hud: HTMLElement, cal: HTMLElement, accountMenu: HTMLE
     return true
   }
 
-  function outsideAccounts(e: PointerEvent) {
+  function outsideAccounts(e: PointerEvent): void {
     if (e.target instanceof Element && !accountMenu.contains(e.target) && !e.target.closest(".account-button")) {
       closeAccounts()
     }
@@ -83,10 +88,10 @@ export function createHud(hud: HTMLElement, cal: HTMLElement, accountMenu: HTMLE
     anchor: HTMLButtonElement,
     groups: [Provider, AccountCount[]][],
     selection: ReadonlySet<AccountId>,
-  ) {
+  ): void {
     const focused = document.activeElement
     const active = focused instanceof HTMLButtonElement && accountMenu.contains(focused)
-      ? focused.dataset.account
+      ? focused.dataset["account"]
       : null
     const fields = groups.map(([provider, list]) => {
       const field = h("fieldset")
@@ -98,9 +103,9 @@ export function createHud(hud: HTMLElement, cal: HTMLElement, accountMenu: HTMLE
         const on = !ids.length || ids.includes(id)
         const chip = h("button", on ? "pv" : "pv off")
         chip.type = "button"
-        chip.dataset.account = id
+        chip.dataset["account"] = id
         chip.setAttribute("aria-pressed", String(on))
-        chip.title = `${id} · ⌥-click to show only this account`
+        chip.title = `${id} \u00b7 \u2325-click to show only this account`
         chip.append(h("span", "account-name", label), String(count))
         chip.addEventListener("click", (e) => actions.toggleAccount(provider, id, e.altKey))
         chips.append(chip)
@@ -120,12 +125,12 @@ export function createHud(hud: HTMLElement, cal: HTMLElement, accountMenu: HTMLE
     accountMenu.style.left = `${Math.max(12, Math.min(r.left, innerWidth - accountMenu.offsetWidth - 12))}px`
     accountMenu.style.top = `${r.bottom + 6}px`
     if (active) {
-      const chip = [...accountMenu.querySelectorAll("button")].find((button) => button.dataset.account === active)
+      const chip = [...accountMenu.querySelectorAll("button")].find((button) => button.dataset["account"] === active)
       chip?.focus()
     }
   }
 
-  function render(next: HudProps) {
+  function render(next: HudProps): void {
     props = next
     const { shown, period, providers, hidden, accountGroups, accounts } = next
     const periodBtn = h("button", `period range-button${next.loading ? " loading" : ""}`)
@@ -134,7 +139,7 @@ export function createHud(hud: HTMLElement, cal: HTMLElement, accountMenu: HTMLE
     periodBtn.setAttribute("aria-expanded", String(!cal.hidden))
     if (next.loading) periodBtn.setAttribute("aria-busy", "true")
     periodBtn.title = "Pick the days to show"
-    periodBtn.append(`${fmtDayClock(period.from)} → ${fmtDayClock(period.to)}`, h("i", "caret"))
+    periodBtn.append(`${fmtDayClock(period.from)} \u2192 ${fmtDayClock(period.to)}`, h("i", "caret"))
     periodBtn.addEventListener("click", () => (cal.hidden ? openCalendar(periodBtn) : closeCalendar()))
 
     const items: HTMLElement[] = [periodBtn]
@@ -152,7 +157,9 @@ export function createHud(hud: HTMLElement, cal: HTMLElement, accountMenu: HTMLE
         const chip = h("button", on ? "pv" : "pv off")
         chip.type = "button"
         chip.setAttribute("aria-pressed", String(on))
-        chip.title = `${providerName(p)}: click to ${on ? "hide" : "show"}, ⌥-click to show only ${providerName(p)}`
+        chip.title = `${providerName(p)}: click to ${on ? "hide" : "show"}, \u2325-click to show only ${
+          providerName(p)
+        }`
         chip.append(providerMark(p, "pv-logo"), String(n))
         chip.addEventListener("click", (e) => actions.toggleProvider(p, e.altKey))
         group.append(chip)
@@ -187,7 +194,7 @@ export function createHud(hud: HTMLElement, cal: HTMLElement, accountMenu: HTMLE
       items.push(button)
     }
     const n = shown.sessions.length
-    items.push(h("span", null, `${n} session${n === 1 ? "" : "s"} · ${shown.edges.length} edges`))
+    items.push(h("span", null, `${n} session${n === 1 ? "" : "s"} \u00b7 ${shown.edges.length} edges`))
     if (shown.warnings.length) {
       const k = shown.warnings.length
       const warn = h("span", "warn", `${k} unreadable source${k === 1 ? "" : "s"}`)

@@ -1,4 +1,4 @@
-import { assertEquals, assertRejects } from "@std/assert"
+import { assertEquals, assertExists, assertRejects } from "@std/assert"
 import { BoardData } from "../src/board/data.ts"
 
 const range = { from: "2026-01-01T00:00:00Z", to: "2026-01-02T00:00:00Z" }
@@ -27,7 +27,9 @@ Deno.test("live graphs reload the requested range and keep the last graph on fai
   assertEquals(data.graph.generatedAt, "1")
   await data.loadRange(range, signal)
   assertEquals(data.graph.generatedAt, "3")
-  const q = new URL(urls[0], "http://localhost/").searchParams
+  const [first] = urls
+  assertExists(first)
+  const q = new URL(first, "http://localhost/").searchParams
   assertEquals(Object.fromEntries(q), { ...range, blobs: "0", account: "" })
 })
 
@@ -38,7 +40,9 @@ Deno.test("prefetch and open share a request, cache by recency, and retry misses
     maxBlobs: 2,
     request: (url) => {
       urls.push(url)
-      return Promise.resolve(new Response(url, { status: statuses.shift() }))
+      const status = statuses.shift()
+      assertExists(status, "unexpected blob request")
+      return Promise.resolve(new Response(url, { status }))
     },
   })
   data.prefetch(["a"])
@@ -50,7 +54,9 @@ Deno.test("prefetch and open share a request, cache by recency, and retry misses
   await assertRejects(async () => await data.blob("b"), Error, "500")
   await data.blob("b")
   assertEquals(urls.map((u) => u.split("?")[0]), ["blob/a", "blob/b", "blob/c", "blob/b", "blob/b", "blob/b"])
-  assertEquals(Object.fromEntries(new URL(urls[0], "http://localhost/").searchParams), range)
+  const [first] = urls
+  assertExists(first)
+  assertEquals(Object.fromEntries(new URL(first, "http://localhost/").searchParams), range)
 })
 
 Deno.test("a superseded range response cannot replace the displayed graph", async () => {
@@ -100,7 +106,7 @@ Deno.test("a new period respects the prefetch budget while an earlier request dr
     prefetchConcurrency: 1,
     request: (url) => {
       if (url.startsWith("graph.json")) return Promise.resolve(Response.json({ sessions: [], range }))
-      const path = url.split("?")[0]
+      const [path = url] = url.split("?")
       started.push(path)
       return path === "blob/old" ? old.promise : Promise.resolve(new Response("new text"))
     },
