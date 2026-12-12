@@ -402,6 +402,7 @@ function writeOrca(dir, botDir) {
       "antigravity",
       { transport: "acp", agent: "antigravity", nativeId: "agy-native" },
       {
+        accountHome: { path: path.join(dir, "demo-account") },
         conversationName: "Antigravity chat",
         createdAt: ms("2026-12-11T10:19:00Z"),
         updatedAt: ms("2026-12-11T10:30:00Z"),
@@ -635,6 +636,7 @@ describe("collect", () => {
   test("reads Antigravity turns from Orca's journal", () => {
     const [turn] = byId(ID.agy).turns
     expect(byId(ID.agy).source).toBe("orca-journal")
+    expect(byId(ID.agy).account.label).toMatch(/^antigravity:profile-[a-f0-9]{12}$/)
     expect(turn.prompt).toBe("translate the docs")
     expect(turn.tools).toEqual([{ name: "execute", count: 1 }])
     expect(turn.usage).toMatchObject({ peak: 25000, window: 1048576 })

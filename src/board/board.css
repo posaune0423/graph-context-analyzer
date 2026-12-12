@@ -204,7 +204,8 @@ body.panel-open #hud {
   display: inline-flex;
   gap: 3px;
 }
-#hud .pv {
+#hud .pv,
+#account-menu .pv {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -217,10 +218,12 @@ body.panel-open #hud {
   color: var(--ink2);
   font-variant-numeric: tabular-nums;
 }
-#hud .pv:hover {
+#hud .pv:hover,
+#account-menu .pv:hover {
   background: var(--hover);
 }
-#hud .pv.off {
+#hud .pv.off,
+#account-menu .pv.off {
   border-style: dashed;
   background: none;
   color: var(--ink3);
@@ -238,7 +241,8 @@ body.panel-open #hud {
 
 /* Period calendar */
 
-#cal {
+#cal,
+#account-menu {
   position: fixed;
   z-index: 40;
   width: 230px;
@@ -250,8 +254,58 @@ body.panel-open #hud {
   font: 11px/1 var(--sans);
   user-select: none;
 }
-#cal[hidden] {
+#cal[hidden],
+#account-menu[hidden] {
   display: none;
+}
+
+#account-menu {
+  width: max-content;
+  max-width: min(340px, calc(100vw - 24px));
+  max-height: 50vh;
+  box-sizing: border-box;
+  overflow: auto;
+  color: var(--ink2);
+  font: 10.5px/16px var(--mono);
+}
+#account-menu fieldset {
+  min-width: 0;
+  margin: 0 0 8px;
+  padding: 0;
+  border: 0;
+}
+#account-menu legend {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 4px;
+  color: var(--ink);
+}
+.account-chips {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+#account-menu button {
+  max-width: 100%;
+  font: inherit;
+  cursor: pointer;
+}
+.account-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#account-menu .account-reset {
+  border: 0;
+  border-radius: 4px;
+  padding: 1px 4px;
+  background: var(--hover);
+  color: var(--ink);
+}
+#account-menu .account-reset:disabled {
+  color: var(--ink3);
+  cursor: default;
 }
 .cal-head {
   display: flex;

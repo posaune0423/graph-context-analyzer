@@ -1,9 +1,30 @@
 // What the board shows: the loaded graph cut to a period and to the providers left on. Pure.
-import { carryAfter, type Graph, type Provider, type Session } from "../lib/contract.ts"
+import { accountOf } from "../lib/account-filter.ts"
+import { type Account, type AccountId, carryAfter, type Graph, type Provider, type Session } from "../lib/contract.ts"
 import type { Target } from "./panel.ts"
 
 /** ISO 8601 instants, both inclusive. */
 export type Period = { from: string; to: string }
+
+export type AccountCount = Account & { count: number }
+
+export function accountCounts(graph: Graph): Map<Provider, AccountCount[]> {
+  const groups = new Map<Provider, Map<AccountId, AccountCount>>()
+  for (const s of graph.sessions) {
+    const account = accountOf(s)
+    const counts = groups.get(s.provider) ?? new Map<AccountId, AccountCount>()
+    const entry = counts.get(account.id) ?? { ...account, count: 0 }
+    entry.count++
+    counts.set(account.id, entry)
+    groups.set(s.provider, counts)
+  }
+  return new Map(
+    [...groups].map(([provider, counts]) => [
+      provider,
+      [...counts.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)),
+    ]),
+  )
+}
 
 /** Sessions per provider in the graph, most first, so the filter lists what is there. */
 export function providerCounts(graph: Graph): [Provider, number][] {
