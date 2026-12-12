@@ -124,6 +124,7 @@ it cannot explain as `unattributed`.
 
 ## Documentation
 
+- [Guide for coding agents](llm.txt)
 - [Data sources and graph mapping](docs/sources.md)
 - [Contribution guide](https://github.com/posaune0423/graph-context-analyzer/blob/main/CONTRIBUTING.md)
 - [Release guide](https://github.com/posaune0423/graph-context-analyzer/blob/main/docs/releasing.md)

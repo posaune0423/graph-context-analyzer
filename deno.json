@@ -55,6 +55,7 @@
     "include": [
       "deno.json",
       "README.md",
+      "llm.txt",
       "LICENSE",
       "docs/sources.md",
       "src"
