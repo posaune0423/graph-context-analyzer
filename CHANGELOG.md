@@ -23,6 +23,7 @@
 
 - Parse transcripts in parallel and show recent sessions first
 - Open an interactive history graph before parsing transcripts
+
 ## v0.2.0
 
 ### Build
@@ -66,6 +67,7 @@
 ### Refactoring
 
 - Separate history adapters, graph assembly and board data
+
 ## v0.1.0
 
 ### Build

@@ -8,7 +8,8 @@ body = """
 {% for commit in commits -%}
 - {% if commit.breaking %}**Breaking:** {% endif %}{{ commit.message | upper_first }}
 {% endfor -%}
-{% endfor %}
+{% endfor %}{% if previous.version %}
+{% endif %}
 """
 
 [git]
