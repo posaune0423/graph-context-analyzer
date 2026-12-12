@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.1.0
 
 ### Build
 
@@ -15,6 +15,8 @@
 - Add original artwork for gta
 - Add repository guidance for gta
 - Introduce gta with a synthetic board demo
+- Add contributor and reporting guides
+- Complete CLI entry point documentation
 
 ### Features
 
@@ -30,6 +32,9 @@
 
 - Allow Deno cold cache output
 - Name the CI workflow for its badge
+- Automate releases from version tags
+- Migrate tests and fixtures to TypeScript
+- Add the official review workflow
 
 ### Refactoring
 
