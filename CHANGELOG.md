@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.3.2
+
+### Features
+
+- Open the board in the browser by default
+
+### Other changes
+
+- Verify opt-out and surface server errors
+
 ## v0.3.1
 
 ### Fixes
