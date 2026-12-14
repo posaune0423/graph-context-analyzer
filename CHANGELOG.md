@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.3.1
+
+### Fixes
+
+- Separate generated changelog sections
+- Keep memory-limited reads on a worker
+
+### Other changes
+
+- Prepare v0.3.1
+
+### Performance
+
+- Reduce full-history analysis time
+
 ## v0.3.0
 
 ### Documentation
