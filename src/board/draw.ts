@@ -808,14 +808,17 @@ export function draw(ctx: CanvasRenderingContext2D, s: Scene, level: Level): voi
 
   const raised = new Set(world.raised)
   const base: Card[] = []
-  const timeline = world.order === "graph" ? null : [...world.raised]
+  const timeline: Card[] | null = world.order === "graph" ? null : []
   const area = timeline ? { ...vis, y1: vis.y1 + TIME_LABEL_HEIGHT / k } : vis
   for (const c of world.cardGrid.query(area)) {
     if (raised.has(c) || !overlaps(boxOf(c), area)) continue
     timeline?.push(c)
     if (c.y <= vis.y1) base.push(c)
   }
-  if (timeline) drawTimeline(ctx, s, timeline)
+  if (timeline) {
+    for (const c of world.raised) timeline.push(c)
+    drawTimeline(ctx, s, timeline)
+  }
   ctx.setTransform(k * dpr, 0, 0, k * dpr, view.x * dpr, view.y * dpr)
   const sel = s.selCard
   if (sel && overlaps(boxOf(sel), vis)) {
