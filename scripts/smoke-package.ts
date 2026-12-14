@@ -72,14 +72,14 @@ try {
     const opener = path.join(scratch, Deno.build.os === "darwin" ? "open" : "xdg-open")
     await Deno.writeTextFile(opener, '#!/bin/sh\nprintf "%s\\n" "$1" >&2\n', { mode: 0o755 })
     env["PATH"] = scratch + path.delimiter + Deno.env.get("PATH")
-  } else args.push("--no-open")
+  }
 
   const occupied = Deno.listen({ hostname: "127.0.0.1", port: 0 })
-  try {
+  const checkLive = async (shouldOpen: boolean): Promise<void> => {
     const stop = new AbortController()
     const server = new Deno.Command(cli, {
-      args: [...args, "--port", String(occupied.addr.port), ...sourceArgs],
-      env,
+      args: [...args, ...(shouldOpen ? [] : ["--no-open"]), "--port", String(occupied.addr.port), ...sourceArgs],
+      env: { ...env, XDG_CACHE_HOME: path.join(scratch, shouldOpen ? "auto-open" : "no-open") },
       cwd: scratch,
       stdout: "piped",
       stderr: "piped",
@@ -121,13 +121,20 @@ try {
         }).on("error", reject)
       })
       equal(status, 403)
+    } catch (error) {
+      stop.abort()
+      throw new Error(`Packed CLI stderr:\n${await stderr}`, { cause: error })
     } finally {
       await reader.cancel()
       stop.abort()
       await server.status
     }
     const stderrLines = (await stderr).trim().split(/\r?\n/)
-    if (testOpener) equal(stderrLines.includes(url), true, "The browser opener must receive the bound URL")
+    if (testOpener) equal(stderrLines.includes(url), shouldOpen, `Unexpected browser launch for ${url}`)
+  }
+  try {
+    if (testOpener) await checkLive(true)
+    await checkLive(false)
   } finally {
     occupied.close()
   }
