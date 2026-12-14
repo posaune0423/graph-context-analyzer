@@ -13,6 +13,8 @@ import {
   records,
   summarizeInput,
   textValue,
+  type TranscriptInput,
+  transcriptRecords,
   TurnBuilder,
 } from "./transcript.ts"
 
@@ -90,9 +92,23 @@ function nestedTools(input: string): string[] {
   return [...input.matchAll(/\btools\.(\w+)\s*\(/g)].flatMap(([, name]) => name === undefined ? [] : [name])
 }
 
-const SKILL_FILE = /([\w.-]+)\/SKILL\.md/g
+/** Find the directory immediately before each skill file, even in long code-mode payloads. */
+function skillNames(input: string): string[] {
+  const names: string[] = []
+  const suffix = "/SKILL.md"
+  let previousEnd = 0
+  for (let at = input.indexOf(suffix); at >= 0; at = input.indexOf(suffix, at + suffix.length)) {
+    let start = at
+    while (start > previousEnd && /[\w.-]/.test(input.charAt(start - 1))) start--
+    if (start < at) {
+      names.push(input.slice(start, at))
+      previousEnd = at + suffix.length
+    }
+  }
+  return names
+}
 
-export function parseCodex(file: string, text: string, store: BlobStore): RawSession {
+export function parseCodex(file: string, text: TranscriptInput, store: BlobStore): RawSession {
   const session: RawSession = {
     provider: "codex",
     nativeId: ROLLOUT_ID.exec(file)?.[1] ?? file,
@@ -128,14 +144,7 @@ export function parseCodex(file: string, text: string, store: BlobStore): RawSes
     else current(at).added.push(p)
   }
 
-  for (const line of text.split("\n")) {
-    if (!line) continue
-    let e: Entry
-    try {
-      e = record(JSON.parse(line))
-    } catch {
-      continue
-    }
+  for (const e of transcriptRecords(text, "codex")) {
     const at = textValue(e["timestamp"]) ?? turn?.endedAt ?? ""
     const p = record(e["payload"])
     const turnKey = textValue(p["turn_id"])
@@ -281,7 +290,7 @@ export function parseCodex(file: string, text: string, store: BlobStore): RawSes
       const label = typeof parsed === "object" ? summarizeInput(name, parsed) : `${name} \u00b7 ${cut(raw, 80)}`
       calls.set(textValue(p["call_id"] ?? p["id"]) ?? "", {
         label,
-        skills: [...raw.matchAll(SKILL_FILE)].flatMap(([, name]) => name === undefined ? [] : [name]),
+        skills: skillNames(raw),
       })
       continue
     }

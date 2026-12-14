@@ -1,4 +1,5 @@
-import { availableParallelism } from "node:os"
+import { availableParallelism, totalmem } from "node:os"
+import { constrainedMemory } from "node:process"
 import { Worker } from "node:worker_threads"
 import type { RawSession } from "../application/history.ts"
 import type { BlobStore } from "../lib/parts.ts"
@@ -18,8 +19,12 @@ export async function readTranscripts(
   cacheDir?: string,
 ): Promise<Map<string, RawSession | string>> {
   const results = new Map<string, RawSession | string>()
-  const concurrency = Math.min(4, availableParallelism(), jobs.length)
-  if (jobs.length < 4 || concurrency < 2) {
+  // Each worker may hold a large rollout. Scale down on small machines and inside memory-limited containers.
+  const memory = Math.min(totalmem(), constrainedMemory() || Infinity)
+  const memoryLimit = Math.max(1, Math.floor(memory / (2 * 1024 ** 3)))
+  const cpus = availableParallelism()
+  const concurrency = Math.min(8, cpus, memoryLimit, jobs.length)
+  if (jobs.length < 4 || cpus < 2) {
     const cache = jobs.length ? openTranscriptCache(cacheDir) : undefined
     try {
       for (const job of jobs) {

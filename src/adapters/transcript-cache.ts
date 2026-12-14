@@ -3,7 +3,7 @@ import { closeSync, lstatSync, mkdirSync, openSync, statSync } from "node:fs"
 import path from "node:path"
 import process from "node:process"
 import { DatabaseSync } from "node:sqlite"
-import { gunzipSync, gzipSync } from "node:zlib"
+import { constants, gunzipSync, zstdCompressSync, zstdDecompressSync } from "node:zlib"
 import type { ParseJob, ParseReply } from "./transcript-worker.ts"
 
 // Bump when the parser output or blob limits change.
@@ -60,7 +60,8 @@ export function openTranscriptCache(dir: string | undefined): TranscriptCache | 
         try {
           const payload = get.get(job.file, before)?.["payload"]
           if (payload instanceof Uint8Array) {
-            const reply = JSON.parse(gunzipSync(payload, { maxOutputLength: MAX_REPLY }).toString())
+            const decompress = payload[0] === 0x1f && payload[1] === 0x8b ? gunzipSync : zstdDecompressSync
+            const reply = JSON.parse(decompress(payload, { maxOutputLength: MAX_REPLY }).toString())
             if (reply.file === job.file && reply.result?.provider === job.provider && reply.blobs) return reply
           }
         } catch {
@@ -71,7 +72,7 @@ export function openTranscriptCache(dir: string | undefined): TranscriptCache | 
           if (typeof reply.result === "string" || before !== stamp(job)) return reply
           const json = JSON.stringify(reply)
           if (Buffer.byteLength(json) > MAX_REPLY) return reply
-          const payload = gzipSync(json, { level: 1 })
+          const payload = zstdCompressSync(json, { params: { [constants.ZSTD_c_compressionLevel]: 1 } })
           if (payload.length > 8 * 1024 * 1024) return reply
           // Leave 32 MiB for concurrent inserts below the 512 MiB database limit.
           if (Number(usage.get()?.["used"]) >= 122880) {

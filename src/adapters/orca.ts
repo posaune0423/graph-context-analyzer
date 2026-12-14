@@ -73,6 +73,8 @@ export class Orca {
   constructor(dir: string) {
     this.sessions = open(path.join(dir, "agent-session-domain.db"))
     try {
+      // Journal rows occupy scattered pages in large stores. Let SQLite read them through the OS page cache.
+      this.sessions?.exec("PRAGMA mmap_size = 2147483648")
       this.orchestration = open(path.join(dir, "orchestration.db"))
     } catch (err) {
       this.sessions?.close()
@@ -119,13 +121,14 @@ export class Orca {
     if (!this.sessions) return null
     const epoch = this.sessions.prepare("select epoch from journal_chat_state where session_id = ?").get(s.id)
       ?.["epoch"]
+    const epochFilter = epoch === null || epoch === undefined ? [] : [epoch]
     const items = this.sessions
       .prepare(
         `select kind, message_role, payload_json from journal_items
-         where session_id = ?1 and (?2 is null or epoch = ?2) and hidden = 0 and root = 1
+         where session_id = ? ${epochFilter.length ? "and epoch = ?" : ""} and hidden = 0 and root = 1
          order by sequence, sequence_index, ordinal`,
       )
-      .all(s.id, epoch ?? null)
+      .all(s.id, ...epochFilter)
     if (!items.length) return null
     const done: ReturnType<TurnBuilder["build"]>[] = []
     let turn: TurnBuilder | null = null
