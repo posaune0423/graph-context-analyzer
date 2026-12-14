@@ -738,6 +738,26 @@ describe("renderBoard", () => {
   })
 })
 
+test("UTF-8 transcript records survive malformed neighbors, CRLF, and a final line without a newline", () => {
+  const prompt = "synthetic \u65e5\u672c\u8a9e"
+  const claude = JSON.stringify({ type: "user", message: { content: prompt } })
+  const codex = JSON.stringify({
+    type: "response_item",
+    payload: { type: "message", role: "user", content: [{ text: prompt }] },
+  })
+  for (const [parse, row] of [[parseClaude, claude], [parseCodex, codex]] as const) {
+    const store = new BlobStore()
+    const session = parse(
+      "synthetic.jsonl",
+      Buffer.from(`{"type":"api-request-mirror","sessionId":"ignored"}\r\n{bad JSON}\r\n\r\n${row}`),
+      store,
+    )
+    expect(session.turns.map((t) => t.prompt)).toEqual([prompt])
+    expect(Object.values(store.blobs)).toContain(prompt)
+    expect(session.nativeId).not.toBe("ignored")
+  }
+})
+
 describe("turn previews", () => {
   test("a Codex child thread shows the task mail it was started with", () => {
     const s = parseCodex(

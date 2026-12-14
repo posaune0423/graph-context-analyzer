@@ -20,7 +20,7 @@ export const workerModule = import.meta.url
 export function readTranscript({ file, provider }: ParseJob, store: BlobStore): RawSession | string {
   try {
     const parse = provider === "claude" ? parseClaude : parseCodex
-    return parse(file, readFileSync(file, "utf8"), store)
+    return parse(file, readFileSync(file), store)
   } catch (err) {
     return `${file}: ${err instanceof Error ? err.message : String(err)}`
   }

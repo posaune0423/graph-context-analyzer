@@ -1,7 +1,40 @@
+import type { Buffer } from "node:buffer"
 import type { ContextPart, PartItem } from "../lib/contract.ts"
 import type { RawTurn } from "../application/history.ts"
 import { BlobStore, item, part } from "../lib/parts.ts"
 import { cut, LIMITS } from "../lib/text.ts"
+
+export type TranscriptInput = string | Buffer
+
+const API_REQUEST = '{"type":"api-request'
+const DATA_FLOW = '{"type":"data-flow'
+
+/** Decode a record at a time so a large UTF-8 transcript never needs one full UTF-16 string. */
+export function* transcriptRecords(
+  input: TranscriptInput,
+  provider: "claude" | "codex",
+): Generator<Record<string, unknown>> {
+  let end = -1
+  for (let start = 0; start < input.length; start = end + 1) {
+    end = typeof input === "string" ? input.indexOf("\n", start) : Uint8Array.prototype.indexOf.call(input, 10, start)
+    if (end === -1) end = input.length
+    if (start === end) continue
+    if (provider === "claude") {
+      // Request mirrors repeat other records. Only their ASCII header needs decoding.
+      const headEnd = start + API_REQUEST.length
+      const head = typeof input === "string" ? input.slice(start, headEnd) : input.toString("latin1", start, headEnd)
+      if (head.startsWith(API_REQUEST) || head.startsWith(DATA_FLOW)) continue
+    }
+    const line = typeof input === "string" ? input.slice(start, end) : input.toString("utf8", start, end)
+    let entry: unknown
+    try {
+      entry = JSON.parse(line)
+    } catch {
+      continue
+    }
+    yield record(entry)
+  }
+}
 
 /** Fields used by the adapters come from versioned on-disk records. */
 export function record(value: unknown): Record<string, unknown> {

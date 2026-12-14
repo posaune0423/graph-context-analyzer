@@ -14,6 +14,8 @@ import {
   records,
   summarizeInput,
   textValue,
+  type TranscriptInput,
+  transcriptRecords,
   TurnBuilder,
 } from "./transcript.ts"
 
@@ -156,7 +158,7 @@ function snapshotParts(store: BlobStore, s: Entry, have: { system: boolean; tool
 }
 
 /** Parse one Claude Code transcript (main or subagent). */
-export function parseClaude(file: string, text: string, store: BlobStore): RawSession {
+export function parseClaude(file: string, text: TranscriptInput, store: BlobStore): RawSession {
   const session: RawSession = {
     provider: "claude",
     nativeId: path.basename(file, ".jsonl").replace(/^agent-/, ""),
@@ -197,15 +199,7 @@ export function parseClaude(file: string, text: string, store: BlobStore): RawSe
     turn.added.push(promptPart(store, prompt))
   }
 
-  for (const line of text.split("\n")) {
-    // Request mirrors are large and repeat what the other entries already say.
-    if (!line || line.startsWith('{"type":"api-request') || line.startsWith('{"type":"data-flow')) continue
-    let e: Entry
-    try {
-      e = record(JSON.parse(line))
-    } catch {
-      continue
-    }
+  for (const e of transcriptRecords(text, "claude")) {
     const at = textValue(e["timestamp"]) ?? turn?.endedAt ?? ""
     if (e["type"] === "ai-title" || e["type"] === "summary") {
       session.title ??= textValue(e["aiTitle"] ?? e["summary"]) ?? null

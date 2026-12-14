@@ -4,6 +4,7 @@ import { mkdtempSync, readdirSync, rmSync, statSync, unlinkSync, writeFileSync }
 import os from "node:os"
 import path from "node:path"
 import { DatabaseSync } from "node:sqlite"
+import { gzipSync } from "node:zlib"
 import { openTranscriptCache } from "../src/adapters/transcript-cache.ts"
 import { readTranscripts } from "../src/adapters/parallel-reader.ts"
 import { readTranscript } from "../src/adapters/transcript-worker.ts"
@@ -48,6 +49,10 @@ test("a reopened private cache skips parsing and recovers from changes, corrupt 
     assertEquals(statSync(database).mode & 0o777, 0o600)
     const db = new DatabaseSync(database)
     try {
+      // Existing v0.3.0 installations have gzip rows under the same source stamp.
+      db.prepare("UPDATE entries SET payload = ?").run(gzipSync(JSON.stringify(before)))
+      assertEquals(read(), before)
+      assertEquals(calls, 1)
       db.exec("UPDATE entries SET payload = X'00'")
     } finally {
       db.close()
