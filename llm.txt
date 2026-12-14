@@ -7,8 +7,8 @@ provider-reported token usage where available.
 ## Install and run
 
 Use Deno 2.9 or later for JSR, or Node.js 24 or later for npm. These commands
-show the CLI help without reading transcripts. Remove `--help` to start the
-board.
+show the CLI help without reading transcripts. Remove `--help` to open the live
+board in your browser.
 
     npx @posaune0423/gta@latest --help
     deno run -A jsr:@posaune0423/gta --help
@@ -28,6 +28,7 @@ package fetches versioned board assets when it renders the board.
 ## Commands and flags
 
 - `gta` or `gta serve` starts the live board on `http://127.0.0.1:4823/`.
+  `gta` opens the board in your browser. Use `gta --no-open` or `gta serve` to start only the server.
   The range flags set the first view. Keep the server running to query other
   periods from the calendar. Use `--port <n>` to choose a port or `--port 0`
   for an available port.

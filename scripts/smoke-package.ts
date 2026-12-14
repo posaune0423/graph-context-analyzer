@@ -67,6 +67,13 @@ try {
   const record = { sessionId, timestamp, type: "user", message: { role: "user", content: "Synthetic release check" } }
   await Deno.writeTextFile(path.join(project, sessionId + ".jsonl"), JSON.stringify(record) + "\n")
 
+  const testOpener = Deno.build.os !== "windows"
+  if (testOpener) {
+    const opener = path.join(scratch, Deno.build.os === "darwin" ? "open" : "xdg-open")
+    await Deno.writeTextFile(opener, '#!/bin/sh\nprintf "%s\\n" "$1" >&2\n', { mode: 0o755 })
+    env["PATH"] = scratch + path.delimiter + Deno.env.get("PATH")
+  } else args.push("--no-open")
+
   const occupied = Deno.listen({ hostname: "127.0.0.1", port: 0 })
   try {
     const stop = new AbortController()
@@ -75,12 +82,14 @@ try {
       env,
       cwd: scratch,
       stdout: "piped",
+      stderr: "piped",
       signal: AbortSignal.any([stop.signal, AbortSignal.timeout(15_000)]),
     }).spawn()
     const reader = server.stdout.pipeThrough(new TextDecoderStream()).getReader()
+    const stderr = new Response(server.stderr).text()
+    let url: string | undefined
     try {
       let output = ""
-      let url: string | undefined
       while (!url) {
         // deno-lint-ignore no-await-in-loop -- Each read advances the live stdout stream.
         const { value, done } = await reader.read()
@@ -88,7 +97,8 @@ try {
         output += value
         url = /^board\s+(http:\/\/127\.0\.0\.1:\d+\/)/m.exec(output)?.[1]
       }
-      const port = new URL(url).port
+      const boardUrl = new URL(url)
+      const port = boardUrl.port
       if (port === String(occupied.addr.port)) throw new Error("The CLI did not choose a free port")
       const page = await fetch(url)
       equal(page.status, 200)
@@ -105,7 +115,7 @@ try {
       equal(graph.sessions[0].id, session.id)
       equal(graph.sessions[0].turns[0].prompt, record.message.content)
       const status = await new Promise((resolve, reject) => {
-        get(url, { headers: { Host: `example.invalid:${port}` } }, (response) => {
+        get(boardUrl, { headers: { Host: `example.invalid:${port}` } }, (response) => {
           response.resume()
           resolve(response.statusCode)
         }).on("error", reject)
@@ -116,6 +126,8 @@ try {
       stop.abort()
       await server.status
     }
+    const stderrLines = (await stderr).trim().split(/\r?\n/)
+    if (testOpener) equal(stderrLines.includes(url), true, "The browser opener must receive the bound URL")
   } finally {
     occupied.close()
   }

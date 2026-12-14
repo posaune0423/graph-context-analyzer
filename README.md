@@ -30,7 +30,7 @@ With Node.js 24 or later, run:
 npx @posaune0423/gta@latest
 ```
 
-Open the URL printed in your terminal (usually `http://127.0.0.1:4823/`) to explore the last 7 days.
+Your browser opens the live board for the last 7 days. If it does not open, use the URL printed in your terminal.
 Keep the command running to browse other dates. Press Ctrl+C to stop.
 
 ## Supported sources
@@ -88,7 +88,7 @@ Append the command and flags to the same runner you used above. With a global in
 
 ```sh
 # Open the last 12 hours in your browser
-npx @posaune0423/gta@latest --last 12h --open
+npx @posaune0423/gta@latest --last 12h
 
 # Show the default Codex account alongside sessions from other providers
 npx @posaune0423/gta@latest serve --account codex:default
@@ -97,8 +97,8 @@ npx @posaune0423/gta@latest serve --account codex:default
 npx @posaune0423/gta@latest build --last 2d --out board.html --json graph.json
 ```
 
-- `gta` runs the same loopback-only server as `gta serve`. Use `--open` to launch your browser and `--port` to choose a
-  port. The first view shows discovered sessions as candidate cards while the full range is analyzed. Select a candidate
+- `gta` runs the same loopback-only server as `gta serve`. Use `gta --no-open` or `gta serve` to start only the server.
+  Use `gta serve --open` to launch your browser and `--port` to choose a port. The first view shows discovered sessions as candidate cards while the full range is analyzed. Select a candidate
   to load its details while the rest of the graph continues to load.
 - `gta serve` and `gta build` accept `--last` with minutes (`m`), hours (`h`), or days (`d`), or a range set with
   `--from` and `--to`. Dates use local time. A date passed to `--to` includes that entire day.

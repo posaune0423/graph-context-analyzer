@@ -19,7 +19,8 @@ import { serve } from "./commands/serve.ts"
 const USAGE = `gta ${pkg.version}: every local agent conversation in a time range as one zoomable board
 
 Usage:
-  gta [serve] [options]   serve the board on localhost; pick periods from its calendar (default)
+  gta [options]           open the live board in your browser (use --no-open to skip)
+  gta serve [options]     serve the board on localhost (use --open to launch your browser)
   gta build [options]     write the board for one range as a self-contained HTML file
 
 Run gta serve --help or gta build --help for options.`
@@ -37,7 +38,7 @@ export async function main(argv: string[]): Promise<void> {
   else if (command === "serve") await serve(rest)
   else if (command === "--version" || command === "-v") console.log(pkg.version)
   else if (command === "help" || ((command === "--help" || command === "-h") && rest.length === 0)) console.log(USAGE)
-  else if (command === undefined || command.startsWith("-")) await serve(argv)
+  else if (command === undefined || command.startsWith("-")) await serve(["--open", ...argv])
   else {
     console.error(`Unknown command: ${command}\n\n${USAGE}`)
     process.exit(2)
