@@ -4,7 +4,7 @@ import type { Session } from "../lib/contract.ts"
 import { BAR, type Card, CARD_W, HEAD_H, type Level, RADIUS, ROW_H, ROWS_Y, TOP } from "./cards.ts"
 import { crosses, type Curve, type EdgeView, visiblePart } from "./edges.ts"
 import { type Box, overlaps } from "./grid.ts"
-import { compactTimeline } from "./layout.ts"
+import { compactTimeline, TIME_LABEL_HEIGHT } from "./layout.ts"
 import type { SearchHit } from "./search.ts"
 import { logoSrc } from "./logos.ts"
 import { fmtClock, fmtDayClock, fmtEst, fmtSpan, fmtTokens, GROUPS, modelFamily, type TurnView } from "./model.ts"
@@ -593,6 +593,24 @@ function drawCards(
   ctx.fillStyle = C.line
   ctx.fill(seams)
 
+  // Hovered and selected rows.
+  const inLayer = (r: RowRef | null) => r && cards.includes(r.card)
+  for (
+    const [r, color] of [
+      [s.hoverRow, C.hover],
+      [s.selRow, C.selRow],
+    ] as const
+  ) {
+    if (!r || !inLayer(r)) continue
+    const y = r.card.y + ROWS_Y + r.row * ROW_H
+    ctx.fillStyle = color
+    ctx.fillRect(r.card.x + 1, y, CARD_W - 2, ROW_H)
+    if (r === s.selRow) {
+      ctx.fillStyle = C.focus
+      ctx.fillRect(r.card.x + 1, y, 2, ROW_H)
+    }
+  }
+
   if (s.matches) {
     for (const c of cards) {
       const turns = s.matches.get(c.view.s.id)
@@ -616,24 +634,6 @@ function drawCards(
         ctx.fillStyle = active?.kind === "turn" && active.index === index ? "#cfe5ff" : "#fff0b8"
         ctx.fillRect(c.x + 1, top + i * ROW_H, CARD_W - 2, ROW_H)
       }
-    }
-  }
-
-  // Hovered and selected rows.
-  const inLayer = (r: RowRef | null) => r && cards.includes(r.card)
-  for (
-    const [r, color] of [
-      [s.hoverRow, C.hover],
-      [s.selRow, C.selRow],
-    ] as const
-  ) {
-    if (!r || !inLayer(r)) continue
-    const y = r.card.y + ROWS_Y + r.row * ROW_H
-    ctx.fillStyle = color
-    ctx.fillRect(r.card.x + 1, y, CARD_W - 2, ROW_H)
-    if (r === s.selRow) {
-      ctx.fillStyle = C.focus
-      ctx.fillRect(r.card.x + 1, y, 2, ROW_H)
     }
   }
 
@@ -808,8 +808,14 @@ export function draw(ctx: CanvasRenderingContext2D, s: Scene, level: Level): voi
 
   const raised = new Set(world.raised)
   const base: Card[] = []
-  for (const c of world.cardGrid.query(vis)) if (!raised.has(c) && overlaps(boxOf(c), vis)) base.push(c)
-  if (world.order !== "graph") drawTimeline(ctx, s, raised.size ? base.concat(world.raised) : base)
+  const timeline = world.order === "graph" ? null : [...world.raised]
+  const area = timeline ? { ...vis, y1: vis.y1 + TIME_LABEL_HEIGHT / k } : vis
+  for (const c of world.cardGrid.query(area)) {
+    if (raised.has(c) || !overlaps(boxOf(c), area)) continue
+    timeline?.push(c)
+    if (c.y <= vis.y1) base.push(c)
+  }
+  if (timeline) drawTimeline(ctx, s, timeline)
   ctx.setTransform(k * dpr, 0, 0, k * dpr, view.x * dpr, view.y * dpr)
   const sel = s.selCard
   if (sel && overlaps(boxOf(sel), vis)) {
