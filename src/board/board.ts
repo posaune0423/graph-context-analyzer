@@ -19,7 +19,8 @@ import {
   providerCounts,
 } from "./filter.ts"
 import { createHud } from "./hud.ts"
-import type { Point } from "./layout.ts"
+import { createFinder } from "./finder.ts"
+import { compactTimeline, type NodeOrder, type Point, TIME_LABEL_HEIGHT } from "./layout.ts"
 import { fmtEst, GROUPS, indexGraph, turnKey, viewSession } from "./model.ts"
 import {
   type BarData,
@@ -33,8 +34,9 @@ import {
   type Target,
   turnPanel,
 } from "./panel.ts"
-import { bounds, buildWorld, type Hit, hitAt, moved, raise, type World } from "./world.ts"
+import { arrange, bounds, buildWorld, type Hit, hitAt, moved, raise, type World } from "./world.ts"
 
+const TIME_GUTTER = 106
 const MIN_K = 0.01
 const MAX_K = 3
 const ANIM_MS = 200
@@ -50,6 +52,8 @@ const defaults = decodeURIComponent(data.dataset["accounts"] ?? "")
 const accounts = new Set(initialQuery.has("account") ? initialQuery.getAll("account").filter(isAccountId) : defaults)
 
 const board = byId("board")
+const toolbar = byId("finder")
+const sort = byId<HTMLSelectElement>("node-order")
 const canvas = byId<HTMLCanvasElement>("canvas")
 const panel = byId("panel")
 const tip = byId("tip")
@@ -134,21 +138,31 @@ function renderHud(): void {
   })
 }
 
-/** Build the world from the filters; the view stays where it is. */
+const finder = createFinder(() => world, go, () => requestDraw())
+const aspect = () => innerWidth / Math.max(1, innerHeight - hudBottom())
+const nodeOrder = (): NodeOrder => sort.value === "oldest" || sort.value === "newest" ? sort.value : "graph"
+
+function clearPointing(): void {
+  hideTip()
+  setHover(null)
+  focus = null
+  if (gesture) [gesture.card, gesture.hit] = [null, null]
+}
+
+sort.addEventListener("focus", finder.close)
+sort.addEventListener("change", () => {
+  clearPointing()
+  arrange(world, aspect(), nodeOrder())
+  fit(false)
+})
+
 function rebuild(): void {
   const inPeriod = byPeriod(client.graph, period)
   counts = providerCounts(inPeriod)
   accountGroups = accountCounts(inPeriod)
-  hideTip()
-  hover = null
-  focus = null
-  // A press that began on the old world must not act on it after the swap.
-  if (gesture) [gesture.card, gesture.hit] = [null, null]
-  world = buildWorld(
-    byAccount(byProvider(inPeriod, hidden), accounts),
-    innerWidth / Math.max(1, innerHeight - hudBottom()),
-    compactLayout.matches,
-  )
+  clearPointing()
+  world = buildWorld(byAccount(byProvider(inPeriod, hidden), accounts), aspect(), compactLayout.matches, nodeOrder())
+  finder.refresh()
   select(keepTarget(selected, world.graph))
   renderHud()
 }
@@ -307,7 +321,8 @@ function coversWorld(s: Scene): boolean {
   // Include keyboard rings and the selected card's shadow beyond its body.
   const margin = 4 + (s.selCard ? 48 * k : 0)
   const inside = (b: ReturnType<typeof bounds>) =>
-    x + b.x0 * k >= margin && y + b.y0 * k >= margin &&
+    x + b.x0 * k >= margin + (s.world.order !== "graph" && compactTimeline(k) ? TIME_GUTTER : 0) &&
+    y + b.y0 * k >= margin + (s.world.order === "graph" ? 0 : TIME_LABEL_HEIGHT) &&
     x + b.x1 * k <= s.w - margin && y + b.y1 * k <= s.h - margin
   return inside(bounds(s.world)) && s.world.edgeViews.every((v) => inside(v.box))
 }
@@ -371,7 +386,8 @@ function frame(now: number): void {
 
 /** What the frame needs from the board's state; selection and hover resolve to the rows they point at now. */
 function scene(w: number, hgt: number, dpr: number): Scene {
-  const t = selected
+  const matches = finder.matches
+  const t = matches ? null : selected
   const card = t && t.kind !== "edge" ? (world.cards.get(t.id) ?? null) : null
   const row = card && t?.kind === "turn"
     ? card.rows.findIndex((r) => r.kind === "turn" && r.view.turn.index === t.index)
@@ -386,7 +402,9 @@ function scene(w: number, hgt: number, dpr: number): Scene {
     w,
     h: hgt,
     dpr,
-    lit,
+    lit: matches ? null : lit,
+    matches,
+    activeMatch: finder.active,
     selCard: t?.kind === "session" ? card : null,
     selRow: card && row >= 0 ? { card, row } : null,
     selEdge: t?.kind === "edge" ? (world.edgeViewById.get(t.id) ?? null) : null,
@@ -457,10 +475,20 @@ function fit(animate = true): void {
   const { x0, y0, x1, y1 } = bounds(world)
   const pad = 40
   const w = visibleW()
-  const top = hudBottom()
-  const hgt = visibleBottom() - top
-  const k = clampK(Math.min(autoScaleLimit(), (w - pad * 2) / (x1 - x0), (hgt - pad * 2) / (y1 - y0)))
-  const to = { k, x: (w - (x1 - x0) * k) / 2 - x0 * k, y: top + (hgt - (y1 - y0) * k) / 2 - y0 * k }
+  let top = hudBottom() + pad
+  let bottom = visibleBottom() - pad
+  if (world.order !== "graph") {
+    top += TIME_LABEL_HEIGHT
+    bottom = Math.min(bottom, toolbar.getBoundingClientRect().top - 12)
+  }
+  const scale = (width: number) => clampK(Math.min(autoScaleLimit(), width / (x1 - x0), (bottom - top) / (y1 - y0)))
+  let k = scale(w - pad * 2)
+  let x = (w - (x1 - x0) * k) / 2
+  if (world.order !== "graph" && compactTimeline(k)) {
+    k = scale(w - TIME_GUTTER - 12)
+    x = Math.max(TIME_GUTTER, (w - (x1 - x0) * k) / 2)
+  }
+  const to = { k, x: x - x0 * k, y: (top + bottom - (y1 - y0) * k) / 2 - y0 * k }
   if (animate) return animateTo(to)
   anim = null
   Object.assign(view, to)
@@ -597,6 +625,11 @@ function select(t: Target | null): void {
   requestDraw()
 }
 
+function go(t: Target): void {
+  select(t)
+  reveal(t)
+}
+
 function renderPanel(): void {
   const t = selected
   const id = t && t.kind !== "edge" ? t.id : null
@@ -632,10 +665,7 @@ function renderPanel(): void {
     index,
     views,
     edges,
-    go: (t) => {
-      select(t)
-      reveal(t)
-    },
+    go,
     close: () => select(null),
   }
   const pending = id !== null && world.views.get(id)?.pendingDetails === true && !source
@@ -860,8 +890,14 @@ board.addEventListener(
 )
 
 document.addEventListener("keydown", (e) => {
-  if (e.metaKey || e.ctrlKey || e.altKey) return
-  if (e.key === "Escape") {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing || e.defaultPrevented) return
+  if (e.target instanceof HTMLInputElement) return
+  if (e.key === "/") {
+    e.preventDefault()
+    hud.closeOverlay()
+    finder.focus()
+  } else if (e.target instanceof HTMLSelectElement) return
+  else if (e.key === "Escape") {
     if (!hud.closeOverlay()) select(null)
   } else if (e.shiftKey && e.code === "Digit1") fit()
   else if (e.shiftKey && e.code === "Digit0") zoomCentered(1)
@@ -939,8 +975,12 @@ function focusOn(f: Focus): void {
   requestDraw()
 }
 
-/** Cards in reading order for Tab: columns left to right, top to bottom within each. */
-const tabOrder = () => [...world.cards.values()].sort((a, b) => a.x - b.x || a.y - b.y)
+function tabOrder(): Card[] {
+  const cards = [...world.cards.values()]
+  return world.order === "graph"
+    ? cards.sort((a, b) => a.x - b.x || a.y - b.y)
+    : cards.sort((a, b) => a.y - b.y || a.x - b.x)
+}
 
 /** Start from the card nearest the middle of the view. */
 function focusCenter(): void {

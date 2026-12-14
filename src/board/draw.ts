@@ -4,8 +4,10 @@ import type { Session } from "../lib/contract.ts"
 import { BAR, type Card, CARD_W, HEAD_H, type Level, RADIUS, ROW_H, ROWS_Y, TOP } from "./cards.ts"
 import { crosses, type Curve, type EdgeView, visiblePart } from "./edges.ts"
 import { type Box, overlaps } from "./grid.ts"
+import { compactTimeline } from "./layout.ts"
+import type { SearchHit } from "./search.ts"
 import { logoSrc } from "./logos.ts"
-import { fmtClock, fmtEst, fmtSpan, fmtTokens, GROUPS, modelFamily, type TurnView } from "./model.ts"
+import { fmtClock, fmtDayClock, fmtEst, fmtSpan, fmtTokens, GROUPS, modelFamily, type TurnView } from "./model.ts"
 import { drawSprite, type Sprite, sprite } from "./sprites.ts"
 import { boxOf, type World } from "./world.ts"
 
@@ -19,6 +21,8 @@ export type Scene = {
   h: number
   dpr: number
   lit: { cards: Set<string>; edges: Set<string> } | null // a selection dims everything else
+  matches: Map<string, Set<number>> | null
+  activeMatch: SearchHit["target"] | undefined
   selCard: Card | null
   selRow: RowRef | null
   selEdge: EdgeView | null
@@ -589,6 +593,32 @@ function drawCards(
   ctx.fillStyle = C.line
   ctx.fill(seams)
 
+  if (s.matches) {
+    for (const c of cards) {
+      const turns = s.matches.get(c.view.s.id)
+      if (!turns) continue
+      const active = s.activeMatch?.id === c.view.s.id ? s.activeMatch : null
+      const k = s.view.k
+      ctx.strokeStyle = active ? C.focus : "#d99400"
+      ctx.lineWidth = 2 / k
+      ctx.beginPath()
+      ctx.roundRect(c.x - 1 / k, c.y - 1 / k, CARD_W + 2 / k, c.h + 2 / k, RADIUS + 1 / k)
+      ctx.stroke()
+      if (!turns.size) continue
+      const top = c.y + ROWS_Y
+      const first = Math.max(0, Math.floor((vis.y0 - top) / ROW_H))
+      const last = Math.min(c.rows.length, Math.ceil((vis.y1 - top) / ROW_H))
+      for (let i = first; i < last; i++) {
+        const row = c.rows[i]
+        if (row?.kind !== "turn") continue
+        const index = row.view.turn.index
+        if (!turns.has(index)) continue
+        ctx.fillStyle = active?.kind === "turn" && active.index === index ? "#cfe5ff" : "#fff0b8"
+        ctx.fillRect(c.x + 1, top + i * ROW_H, CARD_W - 2, ROW_H)
+      }
+    }
+  }
+
   // Hovered and selected rows.
   const inLayer = (r: RowRef | null) => r && cards.includes(r.card)
   for (
@@ -698,6 +728,65 @@ function drawCards(
   }
 }
 
+const startLabels = new WeakMap<Session, string>()
+
+function drawTimeline(ctx: CanvasRenderingContext2D, s: Scene, cards: Card[]): void {
+  const { x, y, k } = s.view
+  const compact = compactTimeline(k)
+  if (compact) cards = cards.filter((c) => c.x === 0).sort((a, b) => a.y - b.y)
+  if (!cards.length) return
+  ctx.save()
+  ctx.font = `500 11px ${MONO}`
+  ctx.textBaseline = "middle"
+  ctx.textAlign = compact ? "right" : "left"
+  ctx.lineWidth = 1
+  ctx.strokeStyle = "#8fa6bf"
+  const lines = new Path2D()
+  const dots = new Path2D()
+  const rail = Math.round(x) - 13.5
+  let last = -Infinity
+  for (const c of cards) {
+    const left = x + c.x * k
+    const top = y + c.y * k
+    const tx = compact ? rail : Math.round(left) + 3.5
+    const ty = Math.round(top) + (compact ? 3.5 : -11.5)
+    if (ty < -8 || ty > s.h + 8) continue
+    if (compact) {
+      if (last !== -Infinity) {
+        lines.moveTo(rail, last)
+        lines.lineTo(rail, ty)
+      }
+      lines.moveTo(rail, ty)
+      lines.lineTo(rail + 9, ty)
+      if (ty - last < 16) continue
+      last = ty
+    } else {
+      const end = Math.round(left + CARD_W * k) - 1
+      lines.moveTo(tx + 90, ty)
+      lines.lineTo(end, ty)
+      lines.moveTo(end - 4, ty - 3)
+      lines.lineTo(end, ty)
+      lines.lineTo(end - 4, ty + 3)
+    }
+    dots.moveTo(tx + 2.5, ty)
+    dots.arc(tx, ty, 2.5, 0, 2 * Math.PI)
+    const session = c.view.s
+    let label = startLabels.get(session)
+    if (!label) {
+      label = fmtDayClock(session.startedAt)
+      startLabels.set(session, label)
+    }
+    ctx.fillStyle = C.bg
+    ctx.fillRect(tx + (compact ? -89 : 5), ty - 7, 84, 14)
+    ctx.fillStyle = "#37536f"
+    ctx.fillText(label, tx + (compact ? -8 : 8), ty, 78)
+  }
+  ctx.stroke(lines)
+  ctx.fillStyle = C.focus
+  ctx.fill(dots)
+  ctx.restore()
+}
+
 export function drawBackground(ctx: CanvasRenderingContext2D, s: Scene): void {
   ctx.setTransform(1, 0, 0, 1, 0, 0)
   ctx.fillStyle = C.bg
@@ -720,6 +809,7 @@ export function draw(ctx: CanvasRenderingContext2D, s: Scene, level: Level): voi
   const raised = new Set(world.raised)
   const base: Card[] = []
   for (const c of world.cardGrid.query(vis)) if (!raised.has(c) && overlaps(boxOf(c), vis)) base.push(c)
+  if (world.order !== "graph") drawTimeline(ctx, s, raised.size ? base.concat(world.raised) : base)
   ctx.setTransform(k * dpr, 0, 0, k * dpr, view.x * dpr, view.y * dpr)
   const sel = s.selCard
   if (sel && overlaps(boxOf(sel), vis)) {

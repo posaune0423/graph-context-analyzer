@@ -44,6 +44,39 @@
         </svg>
       </button>
     </div>
+    <div id="finder">
+      <label class="search-box">
+        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5"
+          aria-hidden="true">
+          <circle cx="6.5" cy="6.5" r="4.75" />
+          <path d="m10 10 4.5 4.5" />
+        </svg>
+        <input id="node-search" type="search" role="combobox" placeholder="Search nodes"
+          title="Search sessions and prompts (/)"
+          aria-label="Search sessions and prompts" aria-autocomplete="list" aria-expanded="false"
+          aria-controls="node-list" aria-keyshortcuts="/" autocomplete="off" spellcheck="false" maxlength="600">
+        <kbd>/</kbd>
+      </label>
+      <label class="node-sort" title="Sort nodes by session start time">
+        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5"
+          aria-hidden="true">
+          <path d="M2 3h12M2 7h8M2 11h5M12 7v7m-3-3 3 3 3-3" />
+        </svg>
+        <select id="node-order" aria-label="Sort nodes">
+          <option value="graph">Graph layout</option>
+          <option value="oldest">Oldest first</option>
+          <option value="newest">Newest first</option>
+        </select>
+      </label>
+      <div id="finder-popup" hidden>
+        <div id="node-list" role="listbox" aria-label="Matching sessions and turns"></div>
+        <div class="finder-footer">
+          <span id="finder-count" role="status"></span>
+          <button id="finder-prev" aria-label="Previous page" type="button">‹</button>
+          <button id="finder-next" aria-label="Next page" type="button">›</button>
+        </div>
+      </div>
+    </div>
     <aside id="panel" hidden></aside>
     <div id="tip" hidden></div>
     <!-- prettier-ignore -->

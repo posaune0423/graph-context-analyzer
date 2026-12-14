@@ -14,7 +14,9 @@ import {
 import { byPeriod, keepTarget } from "../src/board/filter.ts"
 import { viewSession } from "../src/board/model.ts"
 import { layout } from "../src/board/layout.ts"
-import { buildWorld, hitAt, moved, raise } from "../src/board/world.ts"
+import { searchNodes } from "../src/board/search.ts"
+import { overlaps } from "../src/board/grid.ts"
+import { arrange, boxOf, buildWorld, hitAt, moved, raise } from "../src/board/world.ts"
 import { type Card, ROW_H, setExpanded } from "../src/board/cards.ts"
 import { type Curve, distance, type EdgeView, slice, visiblePart } from "../src/board/edges.ts"
 import { makeGraph } from "./fixtures/synthetic-graph.ts"
@@ -136,6 +138,47 @@ test("candidate cards stay distinct from measured sessions until their details a
   expect(card.rows).toEqual([])
 })
 
+describe("board search", () => {
+  const ask = (index: number, prompt: string) => ({ ...turn(index, index), prompt })
+  const sessions = [
+    session("first-[\u691c\u7d22]", [ask(7, "\u{1f9ea} a[\u691c\u7d22] A[\u691c\u7d22]"), ask(8, "A\u691c")], {
+      title: "\u{1f9ea} A[\u691c\u7d22] a[\u691c\u7d22]",
+      subtitle: "a[\u691c\u7d22]",
+    }),
+    session("second", [ask(12, "A[\u691c\u7d22]"), ask(13, "a[\u691c\u7d22]")], {
+      subtitle: "\u307b\u304b A[\u691c\u7d22]",
+    }),
+    session("third-a[\u691c\u7d22]", [turn(0, 0)], { title: "Third session" }),
+  ]
+
+  test("matches literal text ignoring case and returns original offsets in result order", () => {
+    expect(searchNodes(sessions, "  a[\u691c\u7d22]  ")).toEqual([
+      {
+        target: { kind: "session", id: "first-[\u691c\u7d22]" },
+        text: "\u{1f9ea} A[\u691c\u7d22] a[\u691c\u7d22]",
+        start: 3,
+        end: 8,
+      },
+      { target: { kind: "session", id: "second" }, text: "\u307b\u304b A[\u691c\u7d22]", start: 3, end: 8 },
+      { target: { kind: "session", id: "third-a[\u691c\u7d22]" }, text: "third-a[\u691c\u7d22]", start: 6, end: 11 },
+      {
+        target: { kind: "turn", id: "first-[\u691c\u7d22]", index: 7 },
+        text: "\u{1f9ea} a[\u691c\u7d22] A[\u691c\u7d22]",
+        start: 3,
+        end: 8,
+      },
+      { target: { kind: "turn", id: "second", index: 12 }, text: "A[\u691c\u7d22]", start: 0, end: 5 },
+      { target: { kind: "turn", id: "second", index: 13 }, text: "a[\u691c\u7d22]", start: 0, end: 5 },
+    ])
+  })
+
+  test("returns no hits for empty, whitespace or unmatched queries", () => {
+    expect(searchNodes(sessions, "")).toEqual([])
+    expect(searchNodes(sessions, " \t\n\u3000")).toEqual([])
+    expect(searchNodes(sessions, ".*")).toEqual([])
+  })
+})
+
 describe("card peak", () => {
   test("shows the window of the turn that peaked, not of the first measured turn", () => {
     const s = session("a", [
@@ -250,6 +293,69 @@ describe("board geometry", () => {
     assert(anchor !== undefined, `Card ${card.view.s.id} must have an anchor for row ${i}`)
     return card.y + anchor
   }
+
+  test("lays out connected and loose cards in start-time order with stable ties and row wrapping", () => {
+    const early = session("early", [turn(0, -1)])
+    const tied = session("tied", [turn(0, 6)])
+    const g = graph([parent, child, early, tied], edges)
+    for (
+      const [mode, ids] of [
+        ["oldest", ["early", "p", "c", "tied"]],
+        ["newest", ["c", "tied", "p", "early"]],
+      ] as const
+    ) {
+      const w = buildWorld(g, 5, false, mode)
+      const cards = [...w.cards.values()].sort((a, b) => a.y - b.y || a.x - b.x)
+      expect(cards.map((card) => card.view.s.id)).toEqual(ids)
+      assert(cards[0] && cards[1] && cards[2])
+      expect(cards[0].y).toBe(cards[1].y)
+      expect(cards[2].x).toBe(cards[0].x)
+      expect(cards[2].y).toBeGreaterThan(cards[0].y)
+      for (const [i, card] of cards.entries()) {
+        expect(cards.slice(i + 1).some((other) => overlaps(boxOf(card), boxOf(other)))).toBe(false)
+        expect(hitAt(w, card.x + 100, card.y + 10, 6)).toEqual({ kind: "card", card, row: null })
+      }
+    }
+  })
+
+  test("updates card and edge hits when rearranged and restores graph placement", () => {
+    const aspect = 5
+    assert(edges[0])
+    const w = buildWorld(graph([parent, child], [edges[0]]), aspect)
+    const p = w.cards.get("p")
+    const c = w.cards.get("c")
+    const edge = w.edgeViewById.get("go")
+    assert(p && c && edge)
+    const graphPositions = [boxOf(p), boxOf(c)]
+    setExpanded(p, true)
+    for (const card of [p, c]) {
+      raise(w, card)
+      card.x -= 5000
+      card.y -= 5000
+      moved(w, card, true)
+    }
+    const oldX = p.x
+    const oldY = p.y
+    const midpoint = (curve: Curve): [number, number] => [
+      (curve[0] + 3 * curve[2] + 3 * curve[4] + curve[6]) / 8,
+      (curve[1] + 3 * curve[3] + 3 * curve[5] + curve[7]) / 8,
+    ]
+    const oldEdgePoint = midpoint(edge.p)
+    expect(hitAt(w, ...oldEdgePoint, 3)).toEqual({ kind: "edge", v: edge })
+
+    arrange(w, aspect, "newest")
+    expect(w.cards.get("p")).toBe(p)
+    expect(p.expanded).toBe(true)
+    expect(c.y).toBeLessThan(p.y)
+    expect(hitAt(w, oldX + 100, oldY + 10, 6)).toBeNull()
+    expect(hitAt(w, ...oldEdgePoint, 3)).toBeNull()
+    expect(hitAt(w, p.x + 100, p.y + 10, 6)).toEqual({ kind: "card", card: p, row: null })
+    expect(hitAt(w, ...midpoint(edge.p), 3)).toEqual({ kind: "edge", v: edge })
+
+    arrange(w, aspect, "graph")
+    expect([boxOf(p), boxOf(c)]).toEqual(graphPositions)
+    expect(hitAt(w, ...midpoint(edge.p), 3)).toEqual({ kind: "edge", v: edge })
+  })
 
   test("a point on a turn row hits that row; the header hits the card", () => {
     const hit = hitAt(world, p.x + 100, rowCentre(p, 2), 6)
