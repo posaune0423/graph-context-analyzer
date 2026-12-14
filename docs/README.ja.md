@@ -30,7 +30,7 @@ Node.js 24 以降で、次のコマンドを実行します。
 npx @posaune0423/gta@latest
 ```
 
-ターミナルに表示された URL（通常は `http://127.0.0.1:4823/`）を開くと、直近 7 日間のセッションが表示されます。
+ブラウザーが自動で開き、直近 7 日間のセッションが表示されます。開かない場合はターミナルに表示された URL を開いてください。
 起動中はカレンダーで別の日付に移動できます。終了するには Ctrl+C を押します。
 
 ## 対応データソース
@@ -87,7 +87,7 @@ deno install --global --allow-all --config deno.json --name gta ./src/cli.ts
 
 ```sh
 # 直近 12 時間のセッションをブラウザーで開く
-npx @posaune0423/gta@latest --last 12h --open
+npx @posaune0423/gta@latest --last 12h
 
 # Codex は既定アカウントに絞り、ほかのプロバイダーも表示する
 npx @posaune0423/gta@latest serve --account codex:default
@@ -96,8 +96,8 @@ npx @posaune0423/gta@latest serve --account codex:default
 npx @posaune0423/gta@latest build --last 2d --out board.html --json graph.json
 ```
 
-- `gta` と `gta serve` は、手元のマシンからだけアクセスできるサーバーを起動します。`--open` でブラウザーを開き、`--port`
-  でポートを指定できます。
+- `gta` と `gta serve` は、手元のマシンからだけアクセスできるサーバーを起動します。サーバーだけ起動する場合は `gta --no-open` または `gta serve` を使います。
+  `gta serve --open` でブラウザーも開けます。`--port` でポートを指定できます。
 - `serve` と `build` では、`--last` に分（`m`）、時間（`h`）、日（`d`）を指定するか、`--from` と `--to`
   で期間を指定できます。日付はローカル時刻で扱います。`--to` に日付だけを渡すと、その日の終わりまでを含みます。
 - `gta build` は指定した期間を単体で開ける HTML に書き出します。`--out` で HTML の保存先を指定し、`--json`

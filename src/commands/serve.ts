@@ -16,10 +16,11 @@ import { createBoardHandler } from "../server/handler.ts"
 import { createSessionLoader } from "../server/session-loader.ts"
 import { HOSTNAME, listen } from "../server/listen.ts"
 
-const USAGE = `Usage: gta [serve] [--from <time>] [--to <time>] [--last <N>m|h|d] [--port <n>] [--open]
+const USAGE = `Usage: gta [serve] [--from <time>] [--to <time>] [--last <N>m|h|d] [--port <n>] [--open | --no-open]
 
 Serves the board at http://127.0.0.1:<port>/ (default 4823; 0 picks a free port). The first view shows the
 last 7 days by default. Use the range flags or the calendar to choose another period. Only this machine can connect.
+Running gta opens the board in your browser. Use gta --no-open or gta serve to start only the server.
 
 ${SOURCE_USAGE}`
 
@@ -27,6 +28,7 @@ ${SOURCE_USAGE}`
 export async function serve(argv: string[]): Promise<void> {
   const { values: args } = parseArgs({
     args: argv,
+    allowNegative: true,
     options: {
       ...RANGE_OPTIONS,
       ...SOURCE_OPTIONS,

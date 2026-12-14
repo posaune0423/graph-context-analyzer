@@ -94,5 +94,8 @@ export function sources(args: SourceArgs): LocalSources {
 }
 
 export function openBrowser(target: string): void {
-  spawn(process.platform === "darwin" ? "open" : "xdg-open", [target], { stdio: ["ignore", "ignore", "inherit"] })
+  const command = process.platform === "win32" ? "rundll32.exe" : process.platform === "darwin" ? "open" : "xdg-open"
+  const args = process.platform === "win32" ? ["url.dll,FileProtocolHandler", target] : [target]
+  spawn(command, args, { stdio: ["ignore", "ignore", "inherit"] })
+    .on("error", (err) => process.stderr.write(`Could not open the browser: ${err.message}\n`))
 }
