@@ -130,6 +130,14 @@ Tap **Graph context** to show or hide the filters and legend. They start collaps
 Drag the background to pan and scroll or pinch to zoom. Press `F` to fit the board. Select a card, turn, or edge to
 inspect it and press `Esc` to close the panel.
 
+Press `/` to search session titles, subtitles, IDs, and turn prompt previews in the current view.
+The board highlights matching cards and rows. Use `↑` and `↓` to pick a result, then press `Enter` to open it.
+Choose **Oldest first** or **Newest first** beside the search box to arrange cards by session start time.
+When a date filter trims a session, the first turn included in the selected period sets its start time.
+Follow the timestamps above the cards from left to right, then down to the next row. When you zoom out, the
+axis on the left shows the first start time of each labeled row. Card spacing does not represent elapsed time.
+Choose **Graph layout** to group connected sessions again.
+
 The board marks estimates with `≈`. When a provider records usage, gta shows the measured total and labels any portion
 it cannot explain as `unattributed`.
 

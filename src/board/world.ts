@@ -4,11 +4,12 @@ import type { Edge, Graph } from "../lib/contract.ts"
 import { buildCard, type Card, CARD_W, rowAt } from "./cards.ts"
 import { buildEdges, distance, type EdgeView, route } from "./edges.ts"
 import { type Box, Grid, overlaps } from "./grid.ts"
-import { layout } from "./layout.ts"
+import { layout, type NodeOrder } from "./layout.ts"
 import { type Index, indexGraph, type SessionView, viewSession } from "./model.ts"
 
 export type World = {
   graph: Graph
+  order: NodeOrder
   index: Index
   views: Map<string, SessionView>
   edgesById: Map<string, Edge>
@@ -25,7 +26,31 @@ export type World = {
 
 export const boxOf = (c: Card): Box => ({ x0: c.x, y0: c.y, x1: c.x + CARD_W, y1: c.y + c.h })
 
-export function buildWorld(graph: Graph, aspect: number, compact = false): World {
+function placeCards(cards: Map<string, Card>, edges: Edge[], aspect: number, order: NodeOrder): Grid<Card> {
+  const positions = layout(
+    [...cards.values()].map((c) => ({
+      id: c.view.s.id,
+      startedAt: c.view.s.startedAt,
+      parentId: c.view.s.parentId,
+      w: CARD_W,
+      h: c.h,
+    })),
+    edges,
+    (id, turn) => (turn === null ? null : (cards.get(id)?.anchors.get(turn) ?? null)),
+    aspect,
+    order,
+  )
+  const cardGrid = new Grid<Card>()
+  for (const card of cards.values()) {
+    const p = positions.get(card.view.s.id) ?? { x: 0, y: 0 }
+    card.x = p.x
+    card.y = p.y
+    cardGrid.insert(card, boxOf(card))
+  }
+  return cardGrid
+}
+
+export function buildWorld(graph: Graph, aspect: number, compact = false, order: NodeOrder = "graph"): World {
   const index = indexGraph(graph)
   const views = new Map(graph.sessions.map((x) => [x.id, viewSession(x)]))
   const childrenOf = new Map<string, string[]>()
@@ -38,26 +63,7 @@ export function buildWorld(graph: Graph, aspect: number, compact = false): World
 
   const cards = new Map<string, Card>()
   for (const v of views.values()) cards.set(v.s.id, buildCard(v, compact))
-  const positions = layout(
-    [...cards.values()].map((c) => ({
-      id: c.view.s.id,
-      startedAt: c.view.s.startedAt,
-      parentId: c.view.s.parentId,
-      w: CARD_W,
-      h: c.h,
-    })),
-    graph.edges,
-    (id, turn) => (turn === null ? null : (cards.get(id)?.anchors.get(turn) ?? null)),
-    aspect,
-  )
-  const cardGrid = new Grid<Card>()
-  for (const card of cards.values()) {
-    const p = positions.get(card.view.s.id) ?? { x: 0, y: 0 }
-    card.x = p.x
-    card.y = p.y
-    cardGrid.insert(card, boxOf(card))
-  }
-
+  const cardGrid = placeCards(cards, graph.edges, aspect, order)
   const edgeViews = buildEdges(graph.edges, cards)
   const edgesOfCard = new Map<Card, EdgeView[]>()
   const edgeGrid = new Grid<EdgeView>()
@@ -71,6 +77,7 @@ export function buildWorld(graph: Graph, aspect: number, compact = false): World
   }
   return {
     graph,
+    order,
     index,
     views,
     edgesById: new Map(graph.edges.map((e) => [e.id, e])),
@@ -83,6 +90,18 @@ export function buildWorld(graph: Graph, aspect: number, compact = false): World
     cardGrid,
     edgeGrid,
   }
+}
+
+export function arrange(w: World, aspect: number, order: NodeOrder): void {
+  w.order = order
+  w.cardGrid = placeCards(w.cards, w.graph.edges, aspect, order)
+  w.raised.length = 0
+  const edgeGrid = new Grid<EdgeView>()
+  for (const v of w.edgeViews) {
+    route(v)
+    edgeGrid.insert(v, v.box)
+  }
+  w.edgeGrid = edgeGrid
 }
 
 export function bounds(w: World): Box {

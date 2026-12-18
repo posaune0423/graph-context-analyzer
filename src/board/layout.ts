@@ -5,19 +5,49 @@ export type Link = { from: string; to: string; fromTurn: number | null; at: stri
 /** Y offset of a turn row inside its card, or null when that row is not shown. */
 export type RowOffset = (id: string, turn: number | null) => number | null
 export type Point = { x: number; y: number }
+export type NodeOrder = "graph" | "oldest" | "newest"
 
 const GAP_X = 140 // room for edge curves between columns
 const GAP_Y = 28
 const GAP_COMPONENT = 96
+const TIME_GAP = 120
+export const TIME_LABEL_HEIGHT = 22
+export const compactTimeline = (scale: number): boolean => scale * TIME_GAP < TIME_LABEL_HEIGHT
+
+const gridArea = (boxes: Box[], colW: number) => boxes.reduce((n, b) => n + colW * (b.h + GAP_Y), 0)
+
+function placeGrid(out: Map<string, Point>, boxes: Box[], lanes: number, colW: number, y: number, gap = GAP_Y): void {
+  for (let i = 0; i < boxes.length; i += lanes) {
+    const row = boxes.slice(i, i + lanes)
+    row.forEach((b, j) => out.set(b.id, { x: j * colW, y }))
+    y += Math.max(...row.map((b) => b.h)) + gap
+  }
+}
 
 /**
  * Connected sessions form a left-to-right tree (depth = column), each child level with the parent row that
  * spawned it. Components are packed into lanes earliest first, lowest free spot wins; sessions with no
- * edges follow in a time-ordered grid.
+ * edges follow in a time-ordered grid. Chronological modes put every session in that grid.
  */
-export function layout(boxes: Box[], links: Link[], rowOffset: RowOffset, aspect: number): Map<string, Point> {
+export function layout(
+  boxes: Box[],
+  links: Link[],
+  rowOffset: RowOffset,
+  aspect: number,
+  mode: NodeOrder = "graph",
+): Map<string, Point> {
+  const out = new Map<string, Point>()
+  if (!boxes.length) return out
+  const colW = Math.max(...boxes.map((b) => b.w)) + GAP_X
+  const direction = mode === "newest" ? -1 : 1
+  const order = [...boxes].sort((a, b) => direction * a.startedAt.localeCompare(b.startedAt))
+  if (mode !== "graph") {
+    const lanes = Math.max(Math.round(Math.sqrt(gridArea(order, colW) * aspect) / colW), 1)
+    placeGrid(out, order, lanes, colW, 0, TIME_GAP)
+    return out
+  }
+
   const byId = new Map(boxes.map((b) => [b.id, b]))
-  const order = [...boxes].sort((a, b) => a.startedAt.localeCompare(b.startedAt))
   const rank = new Map(order.map((b, i) => [b.id, i]))
   const valid = links.filter((l) => l.from !== l.to && byId.has(l.from) && byId.has(l.to))
 
@@ -73,7 +103,6 @@ export function layout(boxes: Box[], links: Link[], rowOffset: RowOffset, aspect
     if (p) add(children, p, b.id)
   }
 
-  const colW = Math.max(...boxes.map((b) => b.w)) + GAP_X
   type Component = { ids: string[]; first: number; cols: number; h: number; local: Map<string, Point> }
   const components = new Map<string, string[]>()
   for (const b of order) if (linked.has(b.id)) add(components, find(b.id), b.id)
@@ -99,11 +128,10 @@ export function layout(boxes: Box[], links: Link[], rowOffset: RowOffset, aspect
 
   const loose = order.filter((b) => !linked.has(b.id))
   const area = placed.reduce((n, c) => n + c.cols * colW * (c.h + GAP_COMPONENT), 0) +
-    loose.reduce((n, b) => n + colW * (b.h + GAP_Y), 0)
+    gridArea(loose, colW)
   const widest = placed.reduce((n, c) => Math.max(n, c.cols), 1)
   const lanes = Math.max(widest, Math.round(Math.sqrt(area * aspect) / colW), 1)
 
-  const out = new Map<string, Point>()
   const sky = new Array<number>(lanes).fill(0)
   for (const c of placed) {
     let best = 0
@@ -116,11 +144,6 @@ export function layout(boxes: Box[], links: Link[], rowOffset: RowOffset, aspect
     for (let i = best; i < best + c.cols; i++) sky[i] = bestY + c.h + GAP_COMPONENT
   }
 
-  let y = placed.length ? Math.max(...sky) : 0
-  for (let i = 0; i < loose.length; i += lanes) {
-    const row = loose.slice(i, i + lanes)
-    row.forEach((b, j) => out.set(b.id, { x: j * colW, y }))
-    y += Math.max(...row.map((b) => b.h)) + GAP_Y
-  }
+  placeGrid(out, loose, lanes, colW, placed.length ? Math.max(...sky) : 0)
   return out
 }

@@ -98,19 +98,25 @@ export type SessionView = {
 const sum = (xs: { tokens: number }[]) => xs.reduce((n, x) => n + x.tokens, 0)
 
 export function fold(parts: ContextPart[], order: Group[]): Seg[] {
-  const byGroup = new Map<Group, Map<string, number>>()
+  const byGroup = new Map<Group, Seg>()
   for (const p of parts) {
     const g = groupOf(p.kind)
-    const kinds = byGroup.get(g) ?? new Map<string, number>()
-    kinds.set(p.kind, (kinds.get(p.kind) ?? 0) + p.tokens)
-    byGroup.set(g, kinds)
+    const seg = byGroup.get(g)
+    if (!seg) {
+      byGroup.set(g, { group: g, tokens: p.tokens, kinds: [[p.kind, p.tokens]] })
+      continue
+    }
+    seg.tokens += p.tokens
+    const kind = seg.kinds.find(([name]) => name === p.kind)
+    if (kind) kind[1] += p.tokens
+    else seg.kinds.push([p.kind, p.tokens])
   }
-  return order.flatMap((g) => {
-    const kinds = byGroup.get(g)
-    if (!kinds) return []
-    const list = [...kinds]
-    return [{ group: g, tokens: list.reduce((n, [, t]) => n + t, 0), kinds: list }]
-  })
+  const segments: Seg[] = []
+  for (const g of order) {
+    const seg = byGroup.get(g)
+    if (seg) segments.push(seg)
+  }
+  return segments
 }
 
 export function viewSession(s: Session): SessionView {

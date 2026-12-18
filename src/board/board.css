@@ -467,6 +467,223 @@ body.panel-open #hud {
   background: var(--hover);
 }
 
+#finder,
+#finder-popup {
+  position: fixed;
+  left: 160px;
+  width: min(320px, 100vw - 172px);
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+}
+#finder {
+  --finder-bottom: 12px;
+  bottom: var(--finder-bottom);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--sort-width, 130px);
+  height: 32px;
+  color: var(--ink2);
+}
+#finder button {
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.search-box,
+.node-sort,
+.finder-footer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 9px;
+}
+.search-box {
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 5px 0 0 5px;
+}
+.search-box:focus-within {
+  box-shadow: inset 0 0 0 1.5px var(--focus);
+  color: var(--focus);
+}
+.search-box svg {
+  flex: none;
+}
+#node-search {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  font: inherit;
+  color: var(--ink);
+  text-overflow: ellipsis;
+}
+.search-box kbd {
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  font: 11px/15px var(--mono);
+}
+#node-search:is(:focus, :not(:placeholder-shown)) + kbd {
+  visibility: hidden;
+}
+.node-sort {
+  position: relative;
+  border-left: 1px solid var(--line);
+  border-radius: 0 5px 5px 0;
+  padding: 0;
+}
+.node-sort svg {
+  position: absolute;
+  left: 9px;
+  pointer-events: none;
+}
+.node-sort::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  width: 7px;
+  height: 7px;
+  box-sizing: border-box;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: translateY(calc(-50% - 2px)) rotate(45deg);
+  pointer-events: none;
+}
+#node-order {
+  width: 100%;
+  appearance: none;
+  padding: 0 26px 0 27px;
+  height: 100%;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.node-sort:hover,
+#finder button:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--ink);
+}
+.node-sort:has(option:checked:not([value="graph"])),
+#finder #node-list [aria-selected="true"] {
+  background: #eaf2fd;
+  color: var(--focus);
+}
+#finder-popup {
+  left: 12px;
+  bottom: calc(var(--finder-bottom) + 40px);
+  width: min(420px, 100vw - 24px);
+  overflow: hidden;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 9%);
+}
+#node-list {
+  height: min(276px, 100dvh - var(--finder-bottom) - 98px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+#node-list:empty::before {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  content: "Try a different session name or prompt.";
+}
+#finder .finder-row {
+  display: grid;
+  width: 100%;
+  box-sizing: border-box;
+  height: 46px;
+  padding: 6px 10px;
+  gap: 2px;
+  text-align: left;
+  cursor: pointer;
+  color: var(--ink);
+}
+.finder-row span,
+.finder-row small {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.finder-row small {
+  color: var(--ink2);
+  font: 10.5px/15px var(--mono);
+}
+.finder-row mark {
+  background: #ffe28a;
+  color: var(--ink);
+}
+.finder-footer {
+  height: 35px;
+  border-top: 1px solid var(--line);
+  font: 11px var(--mono);
+}
+#finder-count {
+  flex: 1;
+}
+.finder-footer button {
+  width: 26px;
+  height: 26px;
+  border-radius: 4px;
+  font: 18px/1 var(--sans);
+}
+.finder-footer button:disabled {
+  color: var(--ink3);
+  cursor: default;
+}
+@media (max-width: 460px) {
+  #finder {
+    --sort-width: 106px;
+  }
+  .search-box kbd,
+  .search-box svg,
+  .node-sort svg {
+    display: none;
+  }
+  #node-order {
+    padding-left: 5px;
+  }
+  #node-search {
+    font-size: 16px;
+  }
+  #node-search::placeholder {
+    font-size: 12px;
+  }
+}
+@media (max-width: 375px) {
+  #finder {
+    --stack: 40px;
+    --finder-bottom: 52px;
+    left: 12px;
+    width: calc(100vw - 24px);
+  }
+}
+@media (600px < width < 912px) {
+  body.panel-open #finder {
+    --finder-bottom: 52px;
+    --sort-width: 106px;
+    left: 12px;
+    width: min(320px, 100vw - var(--panel-w) - 24px);
+  }
+  body.panel-open #finder-popup {
+    width: min(420px, 100vw - var(--panel-w) - 24px);
+  }
+  body.panel-open .search-box :is(kbd, svg),
+  body.panel-open .node-sort svg {
+    display: none;
+  }
+  body.panel-open #node-order {
+    padding-left: 5px;
+  }
+}
+
 #tip {
   position: fixed;
   z-index: 30;
@@ -513,7 +730,7 @@ body.panel-open #hud {
 }
 @media (max-width: 600px) {
   :root {
-    --detail-height: min(40%, 340px);
+    --detail-height: min(40dvh, 340px);
   }
   #hud {
     font-size: 10px;
@@ -531,6 +748,9 @@ body.panel-open #hud {
   }
   body.panel-open #hud {
     max-width: calc(100vw - 24px);
+  }
+  body.panel-open #finder {
+    --finder-bottom: calc(var(--detail-height) + 8px + var(--stack, 0px));
   }
   body.panel-open #zoom {
     bottom: calc(var(--detail-height) + 8px);
